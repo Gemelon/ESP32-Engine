@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+## v0.2.0 - 2026-11-29
+
 - `eng_core`: `eng_task_create()` and `eng_task_core()`; engine tasks and
   the HTTP server run on one core, chosen with `CONFIG_ENG_TASK_CORE`
   (default core 0), so core 1 stays free for time-critical project work.
