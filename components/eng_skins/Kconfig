@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 Thomas Stoll
+# SPDX-License-Identifier: Apache-2.0
+
+menu "ESP32 Engine: skins"
+    config ENG_SKINS_DEFAULT
+        string "Default skin"
+        default "default"
+        help
+            Skin used until another one is chosen in the web interface
+            (Settings -> Design): "default", "dark", or the name of a skin
+            folder skins/NAME on the SD card or in internal memory.
+
+    config ENG_SKINS_DARK
+        bool "Built-in skin \"dark\""
+        default y
+endmenu

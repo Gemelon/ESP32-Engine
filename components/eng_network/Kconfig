@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2026 Thomas Stoll
+# SPDX-License-Identifier: Apache-2.0
+
+menu "ESP32 Engine: network"
+    config ENG_NETWORK_AP_PASSWORD
+        string "Default setup access point password"
+        default ""
+        help
+            Password of the setup access point (empty or 8-63 characters).
+            Used unless a password was set in the web interface. Empty: a
+            random password is generated once and stored; a password set here
+            later replaces it. The password in use is printed on the serial
+            console every time the access point starts.
+
+    config ENG_NETWORK_AP_CHANNEL
+        int "Setup access point channel"
+        range 1 13
+        default 1
+
+    config ENG_NETWORK_FALLBACK_DELAY_S
+        int "Seconds without Wi-Fi before the setup access point starts"
+        range 5 600
+        default 30
+
+    config ENG_NETWORK_AP_KEEP_S
+        int "Seconds the setup access point stays on after connecting"
+        range 0 3600
+        default 120
+        help
+            Gives a browser connected to the access point time to see the new
+            address. The access point stays on while clients are connected.
+
+    config ENG_NETWORK_SNTP_SERVER
+        string "Default time server"
+        default "pool.ntp.org"
+endmenu

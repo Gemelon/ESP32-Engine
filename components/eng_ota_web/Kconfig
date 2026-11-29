@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Thomas Stoll
+# SPDX-License-Identifier: Apache-2.0
+
+menu "ESP32 Engine: update page"
+    config ENG_OTA_WEB_UPLOAD
+        bool "Install firmware files from the browser"
+        default y
+        help
+            Shows "Install from file" on the update page. The file must be a
+            firmware of this project for this chip.
+endmenu

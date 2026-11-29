@@ -1,0 +1,81 @@
+<!-- SPDX-FileCopyrightText: 2026 Thomas Stoll
+     SPDX-License-Identifier: Apache-2.0 -->
+
+# Changelog
+
+## Unreleased
+
+First version of the engine.
+
+- `eng_core`: module registry with dependency ordering, per-module `enabled`
+  setting, settings service with schema and validation, engine events,
+  module status, restart and factory reset.
+- `eng_network`: Wi-Fi station with automatic setup access point, SNTP.
+- `eng_web`: HTTP server, login with sessions and CSRF protection, base web
+  interface (overview, generated settings page, system page) and extension
+  API for tabs, settings cards and routes.
+- `eng_web`: footer with copyright text, connection state and firmware
+  version, each configurable in sdkconfig.
+- `eng_web`: two-level navigation (sections and pages); engine pages in
+  "Administration"; display as tabs or drop-down menus, chosen in sdkconfig.
+- Engine components re-run CMake when their Kconfig changes, so new options
+  are available without `idf.py reconfigure`.
+- `eng_storage`: internal memory (LittleFS) and optional SD card (4-bit or
+  1-bit SDMMC, SPI) with card detect, error recovery, shared lock, resource
+  lookup SD → internal memory, formatting (switchable in sdkconfig).
+- `eng_storage_web`: file manager page (Administration → Files); formatting
+  in the Storage card of the settings page.
+- `eng_web`: configurable start page (`CONFIG_ENG_WEB_START_PAGE`).
+- `eng_web`: settings extensions can join a module's settings card
+  (`settings_group`).
+- `eng_web`: an extension page's script is started exactly once.
+- `eng_i18n`: languages; English base text, German built in, language
+  selector in the header, device default in Settings → Language.
+- `eng_i18n_storage`: language files `languages/<code>.json` from SD card or
+  internal memory; add languages or change single texts.
+- `eng_skins`: skins for the web interface; built-in "default" and "dark",
+  choice in Settings → Design, preview with `/?skin=NAME`, recovery with
+  `/?skin=default`.
+- `eng_skins_storage`: skin folders `skins/<name>/` from SD card or internal
+  memory; example skin `examples/skins/ocean`.
+- `eng_ota`: firmware updates; check of an update server (<project>.json,
+  daily/weekly/on request), installation only on request, checks of chip,
+  project, size and SHA-256, rollback protection with confirmation when the
+  system is stable, write API for other sources, guard and health check
+  hooks, `ENG_OTA_EVENT`.
+- `eng_ota_web`: page Administration → Update with online update and
+  installation from a file.
+- `tools/publish_firmware.cmake`: publishes a build (`<project>-<version>.bin`,
+  `<project>.json`) to the update server by SFTP (test or release channel) or
+  into a folder.
+- `tools/github/firmware.yml`: workflow template; a new `PROJECT_VER` on main
+  becomes a GitHub release and is published to the update server.
+- `eng_core`: `ENG_TEXT()` marks texts that interfaces translate.
+- `eng_web`: `Engine.waitForDevice()` and `Engine.whileBusy()` for pages;
+  the connection indicator stays green during long uploads.
+- `eng_status_led`: status LED (WS2812, SK6812 RGBW or plain LED) with
+  priority layers; shows start, Wi-Fi, setup access point, failed modules,
+  updates and restart from events; project layers and activity flashes;
+  brightness setting.
+- `eng_core`: "Identify device" (`eng_identify()`, `ENG_EVENT_IDENTIFY`);
+  button on the System page when a module supports it.
+- `eng_rtc`: real-time clock chip; sets the system time at start, takes
+  over time from NTP or the browser, corrects drift every 6 hours; drivers
+  for DS3231/DS3232 and PCF8563/BM8563, own drivers with
+  `eng_rtc_set_driver()`.
+- `eng_i2c`: shared I2C master bus (pins in menuconfig).
+- `eng_core`: `eng_time_set()`, `eng_time_valid()`, `ENG_EVENT_TIME_SET`;
+  `eng_network` announces the NTP time with it.
+- `eng_web`: clock in the header (`CONFIG_ENG_WEB_HEADER_CLOCK`) and "Device
+  time" on the System page with "Set from this computer".
+- `eng_log`: debug log page (Administration → Debug) with pause, clear,
+  download and follow; off by default, captures from before `app_main()`.
+- `eng_core`: `off_by_default` for modules whose `enabled` setting starts off.
+- `boards/`: hardware settings per board, selected with `BOARD` in the
+  project; `ebctester` (16 MB flash, 8 MB octal PSRAM, 240 MHz, two 4 MB app
+  slots, ~7.9 MB internal storage, SD, LEDs, RTC) and `esp32s3-4mb`.
+- `tools/check_i18n.py`: finds visible texts without a German translation.
+- `eng_network`, `eng_storage`: status values split into translatable words.
+- `examples/minimal`: core, network, web, storage, languages, skins, updates, a demo project module and
+  a demo web section with two pages; partition table with two app slots and
+  internal storage; SD card pins of the EBCTester board.

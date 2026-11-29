@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Thomas Stoll
+# SPDX-License-Identifier: Apache-2.0
+#
+# 4 MB layout: two 1.5 MB app slots (ready for OTA) and ~900 KB internal
+# storage (LittleFS, eng_storage). Fits every ESP32/ESP32-S3 module with 4 MB
+# flash or more. Changing the partition table needs a serial flash.
+# Name,   Type, SubType,  Offset,   Size
+nvs,      data, nvs,      0x9000,   0x6000
+otadata,  data, ota,      0xf000,   0x2000
+phy_init, data, phy,      0x11000,  0x1000
+ota_0,    app,  ota_0,    0x20000,  0x180000
+ota_1,    app,  ota_1,    0x1a0000, 0x180000
+storage,  data, littlefs, 0x320000, 0xe0000

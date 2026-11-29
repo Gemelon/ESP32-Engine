@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Thomas Stoll
+# SPDX-License-Identifier: Apache-2.0
+
+menu "ESP32 Engine: real-time clock"
+    choice ENG_RTC_CHIP
+        prompt "RTC chip"
+        default ENG_RTC_DS3231
+        help
+            The I2C pins are set under "ESP32 Engine: I2C bus".
+        config ENG_RTC_DS3231
+            bool "DS3231 / DS3232 (0x68)"
+        config ENG_RTC_PCF8563
+            bool "PCF8563 / BM8563 (0x51)"
+        config ENG_RTC_CUSTOM
+            bool "Project driver (eng_rtc_set_driver)"
+    endchoice
+endmenu

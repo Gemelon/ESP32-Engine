@@ -1,0 +1,107 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Thomas Stoll
+     SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ESP32 Engine</title>
+  <link rel="stylesheet" href="/app.css">
+  <!-- Active skin (eng_skins); empty without the skins module. -->
+  <link rel="stylesheet" href="/skin.css" id="skin-css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span id="device-name">ESP32 Engine</span>
+    </div>
+    <nav id="tabs" class="tabs" aria-label="Sections" hidden></nav>
+    <div id="clock" class="clock" hidden><span class="clock-time">--:--</span><span class="clock-date"></span></div>
+    <select id="lang-picker" class="lang-picker" aria-label="Language" hidden></select>
+    <button id="logout" class="btn btn-ghost" type="button" hidden data-t>Log out</button>
+  </header>
+  <nav id="subnav" class="subnav" aria-label="Pages" hidden></nav>
+  <div id="menu-pop" class="menu-pop" role="menu" hidden></div>
+
+  <main>
+    <section id="view-login" class="view" hidden>
+      <form id="login-form" class="card card-narrow">
+        <h1 data-t>Log in</h1>
+        <label class="field">
+          <span data-t>Password</span>
+          <input id="login-password" type="password" autocomplete="current-password" required>
+        </label>
+        <p id="login-message" class="message" role="alert"></p>
+        <button class="btn btn-primary" type="submit" data-t>Log in</button>
+      </form>
+    </section>
+
+    <section id="view-overview" class="view" data-tab="overview" hidden>
+      <div class="card">
+        <h2 data-t>Device</h2>
+        <dl id="device-info" class="facts"></dl>
+      </div>
+      <div id="module-cards" class="grid"></div>
+    </section>
+
+    <section id="view-settings" class="view" data-tab="settings" hidden>
+      <div class="toolbar">
+        <label class="switch">
+          <input id="show-advanced" type="checkbox">
+          <span data-t>Show advanced settings</span>
+        </label>
+      </div>
+      <div id="reboot-banner" class="banner" hidden>
+        <span data-t>Some changes take effect after a restart.</span>
+        <button id="reboot-now" class="btn btn-primary" type="button" data-t>Restart now</button>
+      </div>
+      <div id="settings-groups" class="grid"></div>
+      <div id="settings-extensions" class="grid"></div>
+    </section>
+
+    <section id="view-system" class="view" data-tab="system" hidden>
+      <div class="card">
+        <h2 data-t>Restart</h2>
+        <p data-t>Restarts the device. Settings are kept.</p>
+        <button id="restart" class="btn" type="button" data-t>Restart</button>
+      </div>
+      <div class="card">
+        <h2 data-t>Device time</h2>
+        <dl class="facts">
+          <dt data-t>Time</dt><dd id="time-now">–</dd>
+          <dt data-t>Source</dt><dd id="time-source">–</dd>
+        </dl>
+        <p></p>
+        <button id="time-set" class="btn" type="button" data-t>Set from this computer</button>
+      </div>
+      <div class="card" id="identify-card" hidden>
+        <h2 data-t>Identify device</h2>
+        <p data-t>The status LED flashes white for 10 seconds, so you can find this device.</p>
+        <button id="identify" class="btn" type="button" data-t>Identify</button>
+      </div>
+      <div class="card card-danger">
+        <h2 data-t>Factory reset</h2>
+        <p data-t>Erases all settings, including Wi-Fi credentials and the admin password, and restarts with the firmware defaults.</p>
+        <button id="factory-reset" class="btn btn-danger" type="button" data-t>Factory reset</button>
+      </div>
+    </section>
+
+    <div id="extension-views"></div>
+  </main>
+
+  <footer id="footer" class="footer" hidden>
+    <span id="footer-copyright"></span>
+    <span class="footer-right">
+      <span id="footer-version"></span>
+      <span id="footer-connection" class="connection" hidden>
+        <span class="connection-dot" aria-hidden="true"></span>
+        <span id="footer-connection-text"></span>
+      </span>
+    </span>
+  </footer>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>

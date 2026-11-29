@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 Thomas Stoll
+# SPDX-License-Identifier: Apache-2.0
+
+# Hardware (chip, flash, partition table, pins) comes from the board file,
+# see BOARD in CMakeLists.txt and esp32-engine/boards.
+
+# Engine defaults for this example
+CONFIG_ENG_DEVICE_NAME="Engine Minimal"
+CONFIG_ENG_NETWORK_AP_PASSWORD="engminimal"
+CONFIG_ENG_WEB_FOOTER_COPYRIGHT="© 2026 Thomas Stoll"
+
+# Cookies and the CSRF header need more than the default header length.
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=512
+
+# Long UTF-8 file names on the SD card
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_API_ENCODING_UTF_8=y

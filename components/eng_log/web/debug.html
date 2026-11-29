@@ -1,0 +1,25 @@
+<!-- SPDX-FileCopyrightText: 2026 Thomas Stoll
+     SPDX-License-Identifier: Apache-2.0 -->
+<style>
+  .log-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .log-view {
+    font-family: var(--mono); font-size: 12.5px; line-height: 1.45;
+    background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 10px 12px; height: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .log-view .e { color: var(--danger); }
+  .log-view .w { color: var(--warn); }
+  .log-view .d, .log-view .v { color: var(--muted); }
+  .log-info { margin: 8px 0 0; font-size: 13px; }
+</style>
+<div class="card">
+  <p data-t>Live log of the running firmware. Bootloader output and messages before the start of the firmware are only on the USB console.</p>
+  <div class="log-toolbar">
+    <button type="button" class="btn log-pause" data-t>Pause</button>
+    <button type="button" class="btn log-clear" data-t>Clear</button>
+    <button type="button" class="btn log-download" data-t>Download</button>
+    <label class="switch"><input type="checkbox" class="log-follow" checked> <span data-t>Follow output</span></label>
+  </div>
+  <div class="log-view" role="log" aria-live="off"></div>
+  <p class="muted log-info"></p>
+</div>

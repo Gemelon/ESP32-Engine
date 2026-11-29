@@ -1,0 +1,103 @@
+# SPDX-FileCopyrightText: 2026 Thomas Stoll
+# SPDX-License-Identifier: Apache-2.0
+
+menu "ESP32 Engine: web interface"
+    config ENG_WEB_PASSWORD
+        string "Default admin password"
+        default "esp32engine"
+        help
+            Initial value of web.password (8-63 characters). Change it in the
+            web interface on first use. A factory reset restores this value.
+
+    choice ENG_WEB_NAV_STYLE
+        prompt "Navigation style"
+        default ENG_WEB_NAV_TABS
+        help
+            How sections and their pages are shown. Both use the same
+            sections and pages, so switching needs no program changes.
+
+        config ENG_WEB_NAV_TABS
+            bool "Sections with tabs"
+            help
+                Sections in the header; the pages of the current section
+                as tabs below it.
+
+        config ENG_WEB_NAV_MENUS
+            bool "Menus with submenus"
+            help
+                Sections in the header; their pages in a drop-down menu.
+    endchoice
+
+    config ENG_WEB_START_PAGE
+        string "Start page"
+        default ""
+        help
+            Page id shown after login when the address has no page (#...),
+            for example "overview", "settings", "files" or a page id of the
+            project. Empty or unknown: the first page of the first section.
+            Bookmarks such as http://device/#settings still open their page.
+
+    menu "Footer"
+        config ENG_WEB_FOOTER_COPYRIGHT
+            string "Copyright text"
+            default ""
+            help
+                Shown on the left of the footer, for example
+                "(c) 2026 Thomas Stoll". Empty shows nothing.
+
+        config ENG_WEB_FOOTER_CONNECTION
+            bool "Show connection state"
+            default y
+            help
+                Shows whether the browser currently reaches the device
+                ("Connected" / "Not connected"). The page checks every
+                5 seconds.
+
+        config ENG_WEB_FOOTER_VERSION
+            bool "Show firmware version"
+            default y
+            help
+                Shows the firmware version (PROJECT_VER). It is only sent to
+                the browser after login, or when login is switched off.
+    endmenu
+
+    config ENG_WEB_HEADER_CLOCK
+        bool "Clock in the header"
+        default y
+        help
+            Shows the device time in the header, converted to the browser's
+            time zone. "--:--" while the device does not know the time.
+
+    config ENG_WEB_PORT
+        int "HTTP port"
+        range 1 65535
+        default 80
+
+    config ENG_WEB_MAX_ROUTES
+        int "Maximum number of HTTP routes"
+        range 16 128
+        default 48
+        help
+            Built-in routes use 17. Raise this when modules or the project
+            register many API routes.
+
+    config ENG_WEB_MAX_PAGES
+        int "Maximum number of UI extensions"
+        range 1 64
+        default 16
+
+    config ENG_WEB_MAX_SECTIONS
+        int "Maximum number of navigation sections"
+        range 1 32
+        default 8
+
+    config ENG_WEB_MAX_SESSIONS
+        int "Maximum number of simultaneous logins"
+        range 1 16
+        default 4
+
+    config ENG_WEB_STACK_SIZE
+        int "HTTP server task stack size"
+        range 4096 32768
+        default 8192
+endmenu

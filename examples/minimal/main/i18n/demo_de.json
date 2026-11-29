@@ -1,0 +1,17 @@
+{
+  "Demo": "Demo",
+  "Live": "Live",
+  "About": "Info",
+  "Live values": "Live-Werte",
+  "Greeting": "Begrüßung",
+  "Ticks": "Takte",
+  "Interval": "Intervall",
+  "Updated every 2 seconds.": "Wird alle 2 Sekunden aktualisiert.",
+  "About this section": "Über diesen Bereich",
+  "This section belongs to the project, not to the engine.": "Dieser Bereich gehört zum Projekt, nicht zur Engine.",
+  "Registered in": "Angemeldet in",
+  "The engine's own pages stay under Administration.": "Die Seiten der Engine bleiben unter Administration.",
+  "Demo web pages": "Demo-Webseiten",
+  "Printed to the log on every tick.": "Wird bei jedem Takt ins Log geschrieben.",
+  "Tick interval (s)": "Takt-Intervall (s)"
+}

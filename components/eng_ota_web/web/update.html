@@ -1,0 +1,51 @@
+<!-- SPDX-FileCopyrightText: 2026 Thomas Stoll
+     SPDX-License-Identifier: Apache-2.0 -->
+<style>
+  .ota-progress { display: grid; gap: 6px; margin: 4px 0 12px; }
+  .ota-progress progress { width: 100%; height: 10px; accent-color: var(--primary); }
+  .ota-latest { margin: 0 0 12px; }
+  .ota-latest strong { font-size: 16px; }
+  .ota-notes { white-space: pre-line; color: var(--muted); margin: 4px 0 0; }
+  .ota-file { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .ota-file input[type="file"] { max-width: 100%; }
+  .ota-message.error { color: var(--danger); border-color: var(--danger); }
+</style>
+<div class="banner ota-banner" hidden></div>
+<div class="card ota-busy" hidden>
+  <h2 class="ota-busy-title"></h2>
+  <div class="ota-progress">
+    <progress class="ota-bar" max="100"></progress>
+    <span class="muted ota-percent"></span>
+  </div>
+  <p class="muted" data-t>Do not switch off the device.</p>
+</div>
+<div class="card ota-message" hidden></div>
+<div class="card">
+  <h2 data-t>Installed firmware</h2>
+  <dl class="facts ota-facts"></dl>
+</div>
+<div class="card">
+  <div class="card-head">
+    <h2 data-t>Online update</h2>
+    <button type="button" class="btn ota-check" data-t>Check now</button>
+  </div>
+  <p class="ota-unconfigured" hidden data-t>No update server is set. Enter it under Settings → Updates.</p>
+  <div class="ota-online">
+    <p class="muted ota-last"></p>
+    <div class="ota-latest" hidden>
+      <strong class="ota-latest-title"></strong>
+      <p class="ota-notes"></p>
+    </div>
+    <div class="actions ota-install-row" hidden>
+      <button type="button" class="btn btn-primary ota-install" data-t>Install update</button>
+    </div>
+  </div>
+</div>
+<div class="card ota-upload-card" hidden>
+  <h2 data-t>Install from file</h2>
+  <p data-t>Select a firmware file (.bin) of this project. It is checked before the device restarts with it.</p>
+  <div class="ota-file">
+    <input type="file" accept=".bin,application/octet-stream" class="ota-file-input">
+    <button type="button" class="btn btn-primary ota-upload" disabled data-t>Install file</button>
+  </div>
+</div>

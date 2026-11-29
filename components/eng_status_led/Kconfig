@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 Thomas Stoll
+# SPDX-License-Identifier: Apache-2.0
+
+menu "ESP32 Engine: status LED"
+    choice ENG_STATUS_LED_TYPE
+        prompt "LED type"
+        default ENG_STATUS_LED_WS2812
+        config ENG_STATUS_LED_WS2812
+            bool "WS2812 / WS2812B (RGB, addressable)"
+        config ENG_STATUS_LED_SK6812_RGBW
+            bool "SK6812 RGBW (addressable)"
+        config ENG_STATUS_LED_GPIO_LED
+            bool "Plain LED on a GPIO (one color, on/off)"
+    endchoice
+
+    config ENG_STATUS_LED_GPIO
+        int "GPIO"
+        range 0 56
+        default 48
+        help
+            Data line of the addressable LEDs or the plain LED. ESP32-S3-DevKitC-1
+            and the EBCTester board: 48 (some DevKitC revisions: 38).
+
+    config ENG_STATUS_LED_COUNT
+        int "Number of LEDs in the chain"
+        depends on !ENG_STATUS_LED_GPIO_LED
+        range 1 16
+        default 1
+
+    config ENG_STATUS_LED_SYSTEM_PIXELS
+        hex "LEDs that show the engine states (bit mask)"
+        depends on !ENG_STATUS_LED_GPIO_LED
+        range 0x1 0xFFFF
+        default 0x1
+        help
+            Bit 0 is the first LED. The other LEDs are free for the project
+            (eng_status_led_set). "Identify device" uses all LEDs.
+
+    config ENG_STATUS_LED_ACTIVE_LOW
+        bool "LED lights when the GPIO is low"
+        depends on ENG_STATUS_LED_GPIO_LED
+        default n
+endmenu

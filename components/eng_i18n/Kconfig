@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 Thomas Stoll
+# SPDX-License-Identifier: Apache-2.0
+
+menu "ESP32 Engine: languages"
+    config ENG_I18N_DEFAULT_LANGUAGE
+        string "Default language"
+        default "en"
+        help
+            Language code used by browsers that have not chosen a language,
+            for example "en" or "de". Can be changed in the web interface
+            (Settings -> Language).
+
+    config ENG_I18N_GERMAN
+        bool "Built-in German translation"
+        default y
+
+    config ENG_I18N_MAX_FILE_KB
+        int "Largest language file (KiB)"
+        range 8 512
+        default 64
+
+    config ENG_I18N_MAX_CATALOGS
+        int "Maximum number of built-in catalogs"
+        range 2 64
+        default 16
+endmenu

@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 Thomas Stoll
+# SPDX-License-Identifier: Apache-2.0
+
+menu "ESP32 Engine: updates"
+    config ENG_OTA_URL
+        string "Update file on the server (<project>.json)"
+        default ""
+        help
+            Address of the update file <project>.json on the server, for
+            example https://example.org/my_project.json (release) or
+            https://example.org/test/my_project.json (test). Can be changed in
+            the web interface (Settings -> Updates). Empty: no online updates;
+            installing a file from the browser still works.
+
+    config ENG_OTA_ROLLBACK
+        bool "Rollback protection"
+        default y
+        select BOOTLOADER_APP_ROLLBACK_ENABLE
+        help
+            A new firmware must reach a stable state once (see
+            ENG_STABLE_DELAY_MS); otherwise the bootloader starts the previous
+            firmware again at the next start. Changes the bootloader: flash it
+            once over USB (idf.py flash does this).
+
+    config ENG_OTA_ALLOW_HTTP
+        bool "Allow unencrypted HTTP update servers (trusted test network only)"
+        default n
+        help
+            HTTP does not authenticate the server: anyone in the network path
+            could deliver a manipulated firmware. Use only in a trusted test
+            network. HTTPS servers are always checked against the built-in
+            certificate bundle.
+endmenu

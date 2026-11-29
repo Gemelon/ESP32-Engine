@@ -1,0 +1,27 @@
+/* SPDX-FileCopyrightText: 2026 Thomas Stoll
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Example skin "ocean". Copy this folder to skins/ocean on the SD card or
+ * into internal memory (Administration -> Files), then choose it under
+ * Settings -> Design.
+ */
+:root {
+  --bg: #eef6f8;
+  --surface: #ffffff;
+  --text: #0d2b36;
+  --muted: #557583;
+  --border: #cfe2e8;
+  --primary: #0a8ea0;
+  --primary-text: #ffffff;
+  --topbar: #06455a;
+  --topbar-text: #e8f7fa;
+  --radius: 14px;
+}
+
+/* Images are referenced relative to this file. */
+.brand-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 0;
+  background: url("logo.svg") center / contain no-repeat;
+}
