@@ -147,8 +147,12 @@ def collect(dirs):
                 items = from_html(path)
             else:
                 continue
+            try:
+                where = path.relative_to(ROOT)
+            except ValueError:  # project folder outside the engine (submodule)
+                where = path
             for item in items:
-                texts.setdefault(item, path.relative_to(ROOT))
+                texts.setdefault(item, where)
     return texts
 
 

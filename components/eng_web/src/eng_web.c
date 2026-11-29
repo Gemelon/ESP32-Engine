@@ -372,6 +372,7 @@ static esp_err_t web_start(void)
     config.server_port = CONFIG_ENG_WEB_PORT;
     config.max_uri_handlers = CONFIG_ENG_WEB_MAX_ROUTES;
     config.stack_size = CONFIG_ENG_WEB_STACK_SIZE;
+    config.core_id = eng_task_core();
     config.lru_purge_enable = true;
     config.uri_match_fn = httpd_uri_match_wildcard;
     err = httpd_start(&server, &config);

@@ -304,7 +304,7 @@ static esp_err_t storage_start(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "SD card support unavailable: %s", esp_err_to_name(err));
     }
-    if (xTaskCreate(storage_task, "eng_storage", 4096, NULL, 3, NULL) != pdPASS) {
+    if (eng_task_create(storage_task, "eng_storage", 4096, NULL, 3, NULL) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;

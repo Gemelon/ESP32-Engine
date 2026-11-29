@@ -516,7 +516,7 @@ static esp_err_t format_post(httpd_req_t *req)
     }
     formatting[m] = true;
     /* Formatting a large card takes long; do not block the web server. */
-    if (xTaskCreate(format_task, "eng_format", 6144, (void *)(intptr_t)m, 4, NULL) != pdPASS) {
+    if (eng_task_create(format_task, "eng_format", 6144, (void *)(intptr_t)m, 4, NULL) != pdPASS) {
         formatting[m] = false;
         return eng_web_send_error(req, "500 Internal Server Error", "Out of memory.");
     }

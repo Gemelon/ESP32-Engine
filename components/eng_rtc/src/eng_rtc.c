@@ -152,7 +152,7 @@ static esp_err_t rtc_start(void)
     } else {
         read_chip(true);
     }
-    if (xTaskCreate(worker_task, "eng_rtc", 3072, NULL, 3, &worker) != pdPASS) {
+    if (eng_task_create(worker_task, "eng_rtc", 3072, NULL, 3, &worker) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
     if (write_pending) {

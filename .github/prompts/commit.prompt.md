@@ -27,16 +27,23 @@ repository. If you find any, stop and tell me which file and line.
 
 ## 3. Run the checks
 
+Run the commands in the ESP-IDF environment: in PowerShell first
+`C:\esp\v6.0.1\esp-idf\export.ps1` (or the ESP-IDF terminal of VS Code).
+
 Run the checks from AGENTS.md that the changes touch:
 
 - C code in `components/` → build and run the host tests in `tests/host`
-  (see its README).
+  (see its README; needs a host C compiler such as MinGW or MSVC).
 - Visible texts, `i18n/` or web files → `python tools/check_i18n.py`.
 - Any component, Kconfig, CMake or board file → `idf.py build` in
   `examples/minimal`; it must finish without warnings.
 - Documentation only → no build needed.
 
-If a check fails, show the error and stop. Do not flash hardware.
+A check that runs and fails (compiler error, warning, failed test, missing
+text) stops the commit: show the error. A check that cannot run because a
+tool is missing on this computer (no host compiler, `idf.py` not found) does
+not stop it: list which checks could not run and ask me whether to commit
+anyway. Do not flash hardware.
 
 ## 4. Update the changelog
 

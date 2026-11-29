@@ -18,4 +18,32 @@ menu "ESP32 Engine: core"
             After all modules have started, eng_core waits this long and then
             posts ENG_EVENT_SYSTEM_STABLE. Modules such as OTA use it to
             confirm a new firmware image.
+
+    choice ENG_TASK_AFFINITY
+        prompt "CPU core for engine tasks"
+        default ENG_TASK_AFFINITY_CPU0 if !FREERTOS_UNICORE
+        default ENG_TASK_AFFINITY_ANY
+        help
+            Core that runs the tasks of the engine modules (web server,
+            updates, storage, status LED, clock, restart). Core 0 also runs
+            Wi-Fi and the TCP/IP stack by default, so core 1 stays free for
+            time-critical project work such as audio or measurement tasks
+            pinned there. Project tasks that are not time-critical should use
+            eng_task_create() so they follow this choice.
+
+        config ENG_TASK_AFFINITY_CPU0
+            bool "Core 0 (keeps core 1 free for the project)"
+            depends on !FREERTOS_UNICORE
+        config ENG_TASK_AFFINITY_CPU1
+            bool "Core 1"
+            depends on !FREERTOS_UNICORE
+        config ENG_TASK_AFFINITY_ANY
+            bool "Any core (scheduler decides)"
+    endchoice
+
+    config ENG_TASK_CORE
+        int
+        default 0 if ENG_TASK_AFFINITY_CPU0
+        default 1 if ENG_TASK_AFFINITY_CPU1
+        default -1
 endmenu

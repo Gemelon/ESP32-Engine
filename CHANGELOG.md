@@ -5,6 +5,16 @@
 
 ## Unreleased
 
+- `eng_core`: `eng_task_create()` and `eng_task_core()`; engine tasks and
+  the HTTP server run on one core, chosen with `CONFIG_ENG_TASK_CORE`
+  (default core 0), so core 1 stays free for time-critical project work.
+- `boards/esp32s3-n16r8`: any ESP32-S3 module with 16 MB flash and 8 MB
+  octal PSRAM (e.g. ESP32-S3-DevKitC-1 N16R8) without fitted parts.
+- `tools/check_i18n.py`: `--project` works for project folders outside the
+  engine (engine as a submodule).
+
+## v0.1.0 - 2026-11-29
+
 First version of the engine.
 
 - `eng_core`: module registry with dependency ordering, per-module `enabled`

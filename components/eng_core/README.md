@@ -15,6 +15,10 @@ features.
   `SYSTEM_STABLE`, `RESTARTING`).
 - **Status:** `eng_status_add()` for a module's `describe` callback.
 - **System:** device name and id, uptime, restart, factory reset.
+- **Tasks:** `eng_task_create()` creates a task on the engine core
+  (`CONFIG_ENG_TASK_CORE`, default core 0), `eng_task_core()` returns it.
+  Time-critical project tasks go to the other core; see
+  [Tasks and CPU cores](../../docs/ARCHITECTURE.md#tasks-and-cpu-cores).
 
 Settings of the `system` group:
 

@@ -489,7 +489,7 @@ static void install_task(void *arg)
 
 static esp_err_t spawn(TaskFunction_t fn, const char *name)
 {
-    if (xTaskCreate(fn, name, TASK_STACK, NULL, 4, NULL) != pdPASS) {
+    if (eng_task_create(fn, name, TASK_STACK, NULL, 4, NULL) != pdPASS) {
         fail(ENG_TEXT("Out of memory."));
         return ESP_ERR_NO_MEM;
     }

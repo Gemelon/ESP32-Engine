@@ -348,7 +348,7 @@ static esp_err_t led_start(void)
         ESP_LOGE(TAG, "Cannot use the LED on GPIO %d: %s", CONFIG_ENG_STATUS_LED_GPIO, esp_err_to_name(err));
         return err;
     }
-    if (xTaskCreate(led_task, "eng_led", 3072, NULL, 2, &task) != pdPASS) {
+    if (eng_task_create(led_task, "eng_led", 3072, NULL, 2, &task) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
     eng_identify_set_available();

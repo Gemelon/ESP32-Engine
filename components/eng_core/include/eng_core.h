@@ -14,6 +14,8 @@
 
 #include "esp_err.h"
 #include "esp_event.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "eng_setting_types.h"
 
 #ifdef __cplusplus
@@ -122,6 +124,24 @@ const char *eng_module_state_name(eng_module_state_t state);
  * of every registered module in dependency order. Call once from app_main.
  */
 esp_err_t eng_start(void);
+
+/* ------------------------------------------------------------------------ */
+/* Tasks                                                                     */
+/* ------------------------------------------------------------------------ */
+
+/**
+ * Core of the engine's tasks (menuconfig → ESP32 Engine: core → CPU core for
+ * engine tasks): 0, 1 or tskNO_AFFINITY.
+ */
+BaseType_t eng_task_core(void);
+
+/**
+ * Creates a task on the engine's core (see eng_task_core()). Same arguments
+ * and result as xTaskCreate(). Use it for every task that is not
+ * time-critical; pin time-critical tasks to the other core yourself.
+ */
+BaseType_t eng_task_create(TaskFunction_t fn, const char *name, uint32_t stack_size,
+                           void *arg, UBaseType_t priority, TaskHandle_t *handle);
 
 /* ------------------------------------------------------------------------ */
 /* Settings                                                                  */

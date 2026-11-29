@@ -12,6 +12,7 @@ project settings and overrides the board where needed.
 | --- | --- |
 | `ebctester` | EBCTester board: ESP32-S3-WROOM-1U-N16R8 (16 MB flash, 8 MB octal PSRAM), SD 4-bit, 2 × WS2812B on GPIO 48, DS3231 on I2C 15/16 |
 | `esp32s3-4mb` | Any ESP32-S3 module with 4 MB flash, no extras |
+| `esp32s3-n16r8` | Any ESP32-S3 module with 16 MB flash and 8 MB octal PSRAM (e.g. ESP32-S3-DevKitC-1 N16R8), no extras; the project sets its pins |
 
 ## Use in a project
 

@@ -188,7 +188,32 @@ Every module follows these rules. A module that breaks one is not merged.
 | Failure | Return an error from `init`/`start`; never abort the system for a non-fatal problem |
 | UI text | English text only; translations map English to the target language. Every visible text needs a German entry (`tools/check_i18n.py`). Status values are single words or numbers, not sentences built with `%s`. Other C texts that reach the UI are marked with `ENG_TEXT("...")` |
 | Blocking | Event handlers and `describe` never block |
+| Tasks | Created with `eng_task_create()`, so they run on the engine core (see below) |
 | Language | Code, comments and docs in English |
+
+## Tasks and CPU cores
+
+On dual-core chips the engine keeps its work on one core, chosen in
+menuconfig → ESP32 Engine: core → CPU core for engine tasks
+(`CONFIG_ENG_TASK_CORE`, default core 0). Every engine task (web server,
+updates, storage, status LED, clock, restart) is created with
+`eng_task_create()` and the HTTP server runs on the same core. Wi-Fi, the
+TCP/IP stack, the default event loop and `esp_timer` run on core 0 by
+default as well.
+
+Core 1 therefore stays free for time-critical project work:
+
+- Pin such a task to the other core with `xTaskCreatePinnedToCore()` and
+  give it a priority above the engine tasks (they use 2 to 5).
+- Keep everything else of the project (network servers, user interface,
+  slow hardware) on the engine core with `eng_task_create()`.
+- Exchange data between the cores without blocking the time-critical side:
+  critical sections around small copies, queues or ring buffers. Never call
+  settings, NVS, logging in a loop or the web server from the time-critical
+  task.
+- Settings changes arrive as `ENG_EVENT_SETTING_CHANGED` on the event loop
+  task (core 0); apply them there and hand plain values to the time-critical
+  task.
 
 ## Web interface base
 

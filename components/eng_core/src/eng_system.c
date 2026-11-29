@@ -16,6 +16,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "eng_system";
 static volatile bool pending;
@@ -71,7 +72,7 @@ static esp_err_t schedule(uint32_t delay_ms, bool erase)
     job.delay_ms = delay_ms;
     job.erase = erase;
     esp_event_post(ENG_EVENT, ENG_EVENT_RESTARTING, NULL, 0, pdMS_TO_TICKS(50));
-    if (xTaskCreate(restart_task, "eng_restart", 3072, &job, 5, NULL) != pdPASS) {
+    if (eng_task_create(restart_task, "eng_restart", 3072, &job, 5, NULL) != pdPASS) {
         pending = false;
         return ESP_ERR_NO_MEM;
     }
@@ -145,4 +146,21 @@ void eng_time_source(char *buf, size_t len)
     taskENTER_CRITICAL(&time_lock);
     snprintf(buf, len, "%s", time_source);
     taskEXIT_CRITICAL(&time_lock);
+}
+
+/* ---- tasks ---- */
+
+BaseType_t eng_task_core(void)
+{
+#if CONFIG_ENG_TASK_CORE >= 0
+    return CONFIG_ENG_TASK_CORE;
+#else
+    return tskNO_AFFINITY;
+#endif
+}
+
+BaseType_t eng_task_create(TaskFunction_t fn, const char *name, uint32_t stack_size,
+                           void *arg, UBaseType_t priority, TaskHandle_t *handle)
+{
+    return xTaskCreatePinnedToCore(fn, name, stack_size, arg, priority, handle, eng_task_core());
 }
