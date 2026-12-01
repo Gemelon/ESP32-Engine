@@ -1,0 +1,15 @@
+<!-- SPDX-FileCopyrightText: 2026 Thomas Stoll
+     SPDX-License-Identifier: Apache-2.0 -->
+<style>
+  .led-roles { display: grid; gap: 8px; margin: 4px 0 12px; }
+  .led-role { display: grid; grid-template-columns: 70px minmax(0, 260px); align-items: center; gap: 12px; }
+  .led-role select { padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
+  .led-role-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+</style>
+<h3 data-t>LEDs</h3>
+<p class="muted" data-t>Choose what each LED shows. LED 1 is the first LED of the chain. Without a System LED, network states, errors and updates are not shown.</p>
+<div class="led-roles"></div>
+<div class="led-role-buttons">
+  <button type="button" class="btn btn-small led-add" data-t>Add LED</button>
+  <button type="button" class="btn btn-small led-remove" data-t>Remove last LED</button>
+</div>

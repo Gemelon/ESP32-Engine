@@ -54,7 +54,11 @@ body {
 }
 
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; }
-.brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+.brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); flex: none; }
+.brand-dot.activity { background: var(--topbar-text); box-shadow: 0 0 8px var(--ok); }
+.brand-logo { height: 32px; width: auto; display: block; }
+.header-ext { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.header-item:empty { display: none; }
 
 .tabs { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
 .tabs button {

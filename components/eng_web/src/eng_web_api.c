@@ -347,7 +347,9 @@ static esp_err_t ui_get(httpd_req_t *req)
         cJSON_AddStringToObject(item, "id", p->id);
         cJSON_AddStringToObject(item, "title", p->title);
         cJSON_AddStringToObject(item, "placement",
-                                p->placement == ENG_WEB_PLACEMENT_SETTINGS ? "settings" : "tab");
+                                p->placement == ENG_WEB_PLACEMENT_SETTINGS ? "settings"
+                                : p->placement == ENG_WEB_PLACEMENT_HEADER ? "header"
+                                                                            : "tab");
         cJSON_AddNumberToObject(item, "order", p->order);
         cJSON_AddStringToObject(item, "section", p->section ? p->section : ENG_WEB_SECTION_ADMIN);
         if (p->settings_group) {

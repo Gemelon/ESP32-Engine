@@ -5,6 +5,24 @@
 
 ## Unreleased
 
+## v0.3.0 - 2026-12-01
+
+- `eng_web`: header extensions (`ENG_WEB_PLACEMENT_HEADER`) in the top bar,
+  right of the device name, loaded on every page after login.
+  `Engine.setLogo(src, alt)` shows a logo left of the device name,
+  `Engine.activity()` flashes the dot in the top bar.
+- `eng_status_led`: a role per LED, saved in the settings `count` and
+  `roles`: "System" (engine states), "Off" or a project function from
+  `eng_status_led_add_function()`. `eng_status_led_pixels()` returns the LEDs
+  of a function, `ENG_LED_SYSTEM_PIXELS` stands for the System LEDs.
+  `CONFIG_ENG_STATUS_LED_COUNT` and `CONFIG_ENG_STATUS_LED_SYSTEM_PIXELS` are
+  now defaults. All 16 supported pixels are sent; those past the count stay
+  dark.
+- `eng_status_led_web` (new glue component): list of the LEDs in the Status
+  LED card of the settings page, role per LED, add or remove LEDs.
+- Migration: `led_stack_top()` (internal) takes the System mask. Layers set
+  with explicit pixel masks behave as before.
+
 ## v0.2.0 - 2026-11-29
 
 - `eng_core`: `eng_task_create()` and `eng_task_core()`; engine tasks and

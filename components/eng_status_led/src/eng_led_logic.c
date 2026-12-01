@@ -74,13 +74,21 @@ void led_stack_expire(led_stack_t *stack, int64_t now_ms)
     }
 }
 
-const led_layer_t *led_stack_top(const led_stack_t *stack, unsigned pixel)
+uint32_t led_resolve_pixels(uint32_t pixels, uint32_t system_mask)
+{
+    if (pixels == ENG_LED_ALL_PIXELS) {
+        return pixels;
+    }
+    return (pixels & ~ENG_LED_SYSTEM_PIXELS) | ((pixels & ENG_LED_SYSTEM_PIXELS) ? system_mask : 0);
+}
+
+const led_layer_t *led_stack_top(const led_stack_t *stack, unsigned pixel, uint32_t system_mask)
 {
     const led_layer_t *best = NULL;
-    const uint32_t bit = pixel < 32 ? 1u << pixel : 0;
+    const uint32_t bit = pixel < 31 ? 1u << pixel : 0;
     for (unsigned i = 0; i < LED_MAX_LAYERS; ++i) {
         const led_layer_t *layer = &stack->layers[i];
-        if (!layer->used || (layer->pixels & bit) == 0) {
+        if (!layer->used || (led_resolve_pixels(layer->pixels, system_mask) & bit) == 0) {
             continue;
         }
         if (best == NULL || layer->priority > best->priority ||
@@ -129,4 +137,60 @@ eng_led_color_t led_scale(eng_led_color_t color, uint8_t level, unsigned brightn
         (uint8_t)((color.g * factor + 12750) / 25500),
         (uint8_t)((color.b * factor + 12750) / 25500),
     };
+}
+
+/* ---- roles ---------------------------------------------------------------------- */
+
+bool led_function_id_valid(const char *id)
+{
+    const size_t len = id ? strlen(id) : 0;
+    if (len == 0 || len > LED_FUNCTION_ID_MAX || strcmp(id, "off") == 0 || strcmp(id, "system") == 0) {
+        return false;
+    }
+    for (size_t i = 0; i < len; ++i) {
+        const char c = id[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static uint8_t role_of(const char *word, size_t len, const char *const *ids, size_t id_count)
+{
+    if (len == 3 && strncmp(word, "off", 3) == 0) {
+        return LED_ROLE_OFF;
+    }
+    if (len == 6 && strncmp(word, "system", 6) == 0) {
+        return LED_ROLE_SYSTEM;
+    }
+    for (size_t i = 0; i < id_count && i < LED_ROLE_DEFAULT - LED_ROLE_FUNCTION; ++i) {
+        if (strlen(ids[i]) == len && strncmp(word, ids[i], len) == 0) {
+            return (uint8_t)(LED_ROLE_FUNCTION + i);
+        }
+    }
+    return LED_ROLE_DEFAULT;
+}
+
+void led_roles_parse(const char *text, unsigned count, const char *const *function_ids, size_t function_count,
+                     uint8_t *out)
+{
+    const char *p = text ? text : "";
+    for (unsigned i = 0; i < count; ++i) {
+        const char *end = strchr(p, ',');
+        const size_t len = end ? (size_t)(end - p) : strlen(p);
+        out[i] = len ? role_of(p, len, function_ids, function_count) : LED_ROLE_DEFAULT;
+        p = end ? end + 1 : p + len;
+    }
+}
+
+uint32_t led_roles_mask(const uint8_t *roles, unsigned count, uint8_t role)
+{
+    uint32_t mask = 0;
+    for (unsigned i = 0; i < count && i < 31; ++i) {
+        if (roles[i] == role) {
+            mask |= 1u << i;
+        }
+    }
+    return mask;
 }

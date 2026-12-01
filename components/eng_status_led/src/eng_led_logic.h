@@ -42,8 +42,38 @@ bool led_stack_clear(led_stack_t *stack, const char *source);
 /** Removes layers whose time is over. */
 void led_stack_expire(led_stack_t *stack, int64_t now_ms);
 
-/** Layer shown on `pixel`, or NULL. */
-const led_layer_t *led_stack_top(const led_stack_t *stack, unsigned pixel);
+/**
+ * Layer shown on `pixel`, or NULL. Layers whose pixels contain
+ * ENG_LED_SYSTEM_PIXELS also cover the pixels in `system_mask`.
+ */
+const led_layer_t *led_stack_top(const led_stack_t *stack, unsigned pixel, uint32_t system_mask);
+
+/** Pixel mask with ENG_LED_SYSTEM_PIXELS replaced by `system_mask`. */
+uint32_t led_resolve_pixels(uint32_t pixels, uint32_t system_mask);
+
+/* ---- roles: what each LED shows ------------------------------------------ */
+
+#define LED_ROLE_OFF 0
+#define LED_ROLE_SYSTEM 1
+/** Role of the n-th project function: LED_ROLE_FUNCTION + n. */
+#define LED_ROLE_FUNCTION 2
+#define LED_ROLE_DEFAULT 0xFF
+
+#define LED_FUNCTION_ID_MAX 12
+
+/** True for 1..LED_FUNCTION_ID_MAX characters of a-z, 0-9, '_' and '-' (not "off" or "system"). */
+bool led_function_id_valid(const char *id);
+
+/**
+ * Parses the "roles" setting: one word per LED, separated by commas
+ * ("system", "off" or a function id). Missing or unknown words give
+ * LED_ROLE_DEFAULT. `out` gets `count` entries.
+ */
+void led_roles_parse(const char *text, unsigned count, const char *const *function_ids, size_t function_count,
+                     uint8_t *out);
+
+/** Mask of the pixels among the first `count` whose role is `role`. */
+uint32_t led_roles_mask(const uint8_t *roles, unsigned count, uint8_t role);
 
 /** Intensity 0..255 of `pattern` after `elapsed_ms` (patterns start "on"). */
 uint8_t led_pattern_level(eng_led_pattern_t pattern, int64_t elapsed_ms);

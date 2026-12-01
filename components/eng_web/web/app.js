@@ -661,7 +661,11 @@
   function pageRoot(page) {
     let root = state.pageRoots[page.id];
     if (root) return root;
-    if (page.placement === 'settings' && page.group) {
+    if (page.placement === 'header') {
+      root = el('div', { class: 'header-item', 'data-page-root': page.id });
+      $('header-ext').append(root);
+      $('header-ext').hidden = false;
+    } else if (page.placement === 'settings' && page.group) {
       /* Part of a module's settings card; placed by placeSettingsExtensions(). */
       root = el('div', { class: 'settings-ext', 'data-page-root': page.id });
       $('settings-extensions').append(root);
@@ -827,7 +831,34 @@
     }
   }
 
-  window.Engine = Object.freeze({ api, el, t, toast, onPage, applySkin, waitForDevice, whileBusy });
+  /* ---- top bar: logo and activity ---------------------------------------- */
+
+  /* Shows an image left of the device name, e.g. a project logo. */
+  function setLogo(src, alt = '') {
+    const logo = $('brand-logo');
+    if (!src) {
+      logo.hidden = true;
+      logo.removeAttribute('src');
+      return;
+    }
+    logo.alt = alt;
+    logo.src = src;
+    logo.hidden = false;
+  }
+
+  /* Flashes the dot in the top bar briefly, e.g. when the device received
+   * a message. Calls in quick succession restart the flash. */
+  let activityTimer = null;
+  function activity() {
+    const dot = document.querySelector('.brand-dot');
+    dot.classList.remove('activity');
+    void dot.offsetWidth; /* restart the transition */
+    dot.classList.add('activity');
+    clearTimeout(activityTimer);
+    activityTimer = setTimeout(() => dot.classList.remove('activity'), 150);
+  }
+
+  window.Engine = Object.freeze({ api, el, t, toast, onPage, applySkin, waitForDevice, whileBusy, setLogo, activity });
 
   /* ---- start ------------------------------------------------------------ */
 
@@ -867,6 +898,9 @@
       state.sections.push({ id: ADMIN, title: 'Administration', order: 1000 });
     }
     for (const page of state.pages) pageRoot(page);
+    for (const page of state.pages) {
+      if (page.placement === 'header') loadPage(page);
+    }
     buildNav();
     /* A page in the address (bookmark) wins over the configured start page;
      * selectPage() falls back to the first page when neither exists. */

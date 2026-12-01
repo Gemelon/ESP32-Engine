@@ -42,6 +42,7 @@ esp32-engine/
 │  ├─ eng_ota/         firmware updates
 │  ├─ eng_ota_web/     update page (glue)
 │  ├─ eng_status_led/  status LED
+│  ├─ eng_status_led_web/ LED list in the settings (glue)
 │  ├─ eng_rtc/         real-time clock chip
 │  ├─ eng_log/         debug log page
 │  ├─ eng_i2c/         shared I2C bus (library)
@@ -259,6 +260,7 @@ CSS variables; `/?skin=default` always restores the built-in look.
 | `eng_skins_storage` | Skin folders from storage (glue) | skins, storage |
 | `eng_ota` | Update check, installation, rollback confirmation | core |
 | `eng_ota_web` | Update page (glue) | ota, web |
-| `eng_status_led` | Status LED with layered states | core |
+| `eng_status_led` | Status LED with layered states and a role per LED | core |
+| `eng_status_led_web` | LED list in the settings (glue) | led, web |
 | `eng_rtc` | Real-time clock chip, exchangeable drivers | core, i2c |
 | `eng_log` | Debug log in the web interface | web |

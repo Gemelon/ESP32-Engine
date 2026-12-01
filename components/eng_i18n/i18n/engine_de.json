@@ -311,5 +311,16 @@
   "Pause": "Anhalten",
   "{n} lines in the device buffer (maximum {max}).": "{n} Zeilen im Gerätespeicher (höchstens {max}).",
   "{n} messages lost while reading.": "{n} Meldungen beim Lesen verloren.",
-  "… {n} older lines were overwritten …": "… {n} ältere Zeilen wurden überschrieben …"
+  "… {n} older lines were overwritten …": "… {n} ältere Zeilen wurden überschrieben …",
+  "Add LED": "LED hinzufügen",
+  "Cannot save the settings.": "Die Einstellungen können nicht gespeichert werden.",
+  "Choose what each LED shows. LED 1 is the first LED of the chain. Without a System LED, network states, errors and updates are not shown.": "Wähle, was jede LED anzeigt. LED 1 ist die erste LED der Kette. Ohne System-LED werden Netzwerkzustand, Fehler und Updates nicht angezeigt.",
+  "Invalid LED list.": "Ungültige LED-Liste.",
+  "LED list": "LED-Liste",
+  "LED roles": "LED-Funktionen",
+  "LED {n}": "LED {n}",
+  "LEDs": "LEDs",
+  "Number of LEDs": "Anzahl der LEDs",
+  "Remove last LED": "Letzte LED entfernen",
+  "Off": "Aus"
 }

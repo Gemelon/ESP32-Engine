@@ -27,24 +27,43 @@ Each LED shows the state with the highest priority.
 ## Configuration
 
 menuconfig → **ESP32 Engine: status LED**: type (WS2812, SK6812 RGBW, plain
-LED), GPIO (default 48: ESP32-S3-DevKitC-1, EBCTester), number of LEDs, and
-which LEDs show the engine states (`CONFIG_ENG_STATUS_LED_SYSTEM_PIXELS`,
-default: the first one). The others are free for the project.
+LED), GPIO (default 48: ESP32-S3-DevKitC-1, EBCTester), the default number of
+LEDs and which LEDs show the engine states by default
+(`CONFIG_ENG_STATUS_LED_SYSTEM_PIXELS`, default: the first one).
 
 Settings ("Status LED"): brightness, "Light when everything is fine", and the
-`enabled` switch.
+`enabled` switch. Hidden settings `count` and `roles` hold the LED list;
+`eng_status_led_web` shows it in the same card: for every LED **System**,
+**Off** or a project function, plus buttons to add or remove LEDs (up to 16).
+
+## Roles and project functions
+
+Every LED has a role. "System" LEDs show the engine states in the table
+above. A project adds its own functions; the user assigns them to LEDs:
+
+```c
+/* in a module's init: "Tester" is offered for every LED, LED 2 by default */
+eng_status_led_add_function("tester", "Tester", 1u << 1);
+
+/* whenever the state changes (or periodically): ask which LEDs to use */
+const uint32_t pixels = eng_status_led_pixels("tester");
+eng_status_led_set("tester", ENG_LED_PRIO_PROJECT, ENG_LED_ON, ENG_LED_BLUE, pixels, 0);
+```
+
+`ENG_LED_SYSTEM_PIXELS` stands for the current System LEDs and follows the
+roles automatically. "Identify device" always uses all LEDs.
 
 ## Project states
 
 ```c
 #include "eng_status_led.h"
 
-/* LED 2 (bit 1) shows the test state */
+/* LED 2 (bit 1) shows the test state (fixed LED, without roles) */
 eng_status_led_set("test", ENG_LED_PRIO_PROJECT, ENG_LED_PULSE, ENG_LED_GREEN, 1u << 1, 0);
 eng_status_led_clear("test");
 
-/* warning on the system LED for 5 s */
-eng_status_led_set("battery", 60, ENG_LED_BLINK, ENG_LED_YELLOW, 1u << 0, 5000);
+/* warning on the System LEDs for 5 s */
+eng_status_led_set("battery", 60, ENG_LED_BLINK, ENG_LED_YELLOW, ENG_LED_SYSTEM_PIXELS, 5000);
 
 /* short flash for activity, e.g. a received message */
 eng_status_led_blip(1u << 1, ENG_LED_BLUE);

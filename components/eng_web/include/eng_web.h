@@ -59,6 +59,12 @@ typedef enum {
     ENG_WEB_PLACEMENT_TAB,
     /** Part of the settings page: own card, or inside a module's card (settings_group). */
     ENG_WEB_PLACEMENT_SETTINGS,
+    /**
+     * Part of the top bar, right of the device name, on every page. `html`
+     * goes into the top bar; `js` is loaded once after login. Scripts can
+     * use Engine.setLogo() and Engine.activity(). `title` is not shown.
+     */
+    ENG_WEB_PLACEMENT_HEADER,
 } eng_web_placement_t;
 
 /**

@@ -97,6 +97,29 @@ Engine.onPage('my-page', async (root) => {
 `Engine.api()` sends the session cookie and the CSRF header. Every request
 other than GET/HEAD needs the header `X-Requested-With: eng-web`.
 
+### Top bar
+
+Header extensions (`ENG_WEB_PLACEMENT_HEADER`) are shown in the top bar,
+right of the device name, on every page. Their HTML is inserted there and
+their script is loaded once after login, so it can poll the device for the
+whole session. Two helpers belong to the top bar:
+
+- `Engine.setLogo(src, alt)`: image left of the device name (a project logo);
+  `Engine.setLogo(null)` removes it.
+- `Engine.activity()`: flashes the dot left of the device name briefly, e.g.
+  when the device received a message.
+
+```js
+Engine.onPage('my-header', (root) => {
+  Engine.setLogo('/ui/my/logo.png', 'My device');
+  setInterval(async () => {
+    const s = await Engine.api('GET', '/api/my/state');
+    root.textContent = s.mode;
+    if (s.newMessage) Engine.activity();
+  }, 1000);
+});
+```
+
 ## Settings (`web`)
 
 | Key | Type | Notes |

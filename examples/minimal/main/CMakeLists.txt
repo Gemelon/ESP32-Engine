@@ -8,7 +8,7 @@ idf_component_register(
     INCLUDE_DIRS "."
     REQUIRES eng_core eng_network eng_web eng_storage eng_storage_web
              eng_i18n eng_i18n_storage eng_skins eng_skins_storage
-             eng_ota eng_ota_web eng_status_led eng_rtc eng_log
+             eng_ota eng_ota_web eng_status_led eng_status_led_web eng_rtc eng_log
     PRIV_REQUIRES esp_timer
     EMBED_FILES "web/demo_live.html" "web/demo_live.js" "web/demo_about.html"
     EMBED_TXTFILES "i18n/demo_de.json"

@@ -28,6 +28,7 @@ Toolchain: **ESP-IDF v6.0.1**.
 | [`eng_ota`](components/eng_ota) | Firmware updates: check, install, rollback protection | available |
 | [`eng_ota_web`](components/eng_ota_web) | Update page (glue: OTA + web) | available |
 | [`eng_status_led`](components/eng_status_led) | Status LED (WS2812 or plain LED), "Identify device" | available |
+| [`eng_status_led_web`](components/eng_status_led_web) | LED list with a role per LED (glue: LED + web) | available |
 | [`eng_rtc`](components/eng_rtc) | Real-time clock chip (DS3231, PCF8563, own drivers) | available |
 | [`eng_log`](components/eng_log) | Debug log in the web interface (off by default) | available |
 | [`eng_i2c`](components/eng_i2c) | Shared I2C bus of the board (not a module) | available |

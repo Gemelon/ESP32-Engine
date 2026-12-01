@@ -17,7 +17,7 @@
 
 #if CONFIG_ENG_STATUS_LED_GPIO_LED
 #include "driver/gpio.h"
-#define PIXELS 1
+#define MAX_PIXELS 1
 #if CONFIG_ENG_STATUS_LED_ACTIVE_LOW
 #define ACTIVE_LOW 1
 #else
@@ -27,7 +27,7 @@
 #include "driver/rmt_encoder.h"
 #include "driver/rmt_tx.h"
 #include "soc/soc_caps.h"
-#define PIXELS CONFIG_ENG_STATUS_LED_COUNT
+#define MAX_PIXELS ENG_LED_MAX_PIXELS
 #if CONFIG_ENG_STATUS_LED_SK6812_RGBW
 #define BYTES_PER_PIXEL 4
 #else
@@ -41,16 +41,34 @@ static const char *MODULE = "led";
 #define FRAME_MS 40
 #define BLIP_MS 60
 #ifdef CONFIG_ENG_STATUS_LED_SYSTEM_PIXELS
-#define SYSTEM_PIXELS ((uint32_t)CONFIG_ENG_STATUS_LED_SYSTEM_PIXELS)
+#define DEFAULT_SYSTEM_PIXELS ((uint32_t)CONFIG_ENG_STATUS_LED_SYSTEM_PIXELS)
 #else
-#define SYSTEM_PIXELS 1u
+#define DEFAULT_SYSTEM_PIXELS 1u
 #endif
+#ifdef CONFIG_ENG_STATUS_LED_COUNT
+#define DEFAULT_COUNT CONFIG_ENG_STATUS_LED_COUNT
+#else
+#define DEFAULT_COUNT 1
+#endif
+#define SYSTEM_PIXELS ENG_LED_SYSTEM_PIXELS
 
 /* Layers can be set from any task, also before the module starts. */
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static led_stack_t stack;
-static int64_t blip_until[PIXELS];
-static eng_led_color_t blip_color[PIXELS];
+static int64_t blip_until[MAX_PIXELS];
+static eng_led_color_t blip_color[MAX_PIXELS];
+
+/* Roles: what each LED shows (setting "roles"). Guarded by `mux`. */
+static unsigned pixel_count = DEFAULT_COUNT;
+static uint8_t roles[MAX_PIXELS];
+static uint32_t system_mask = DEFAULT_SYSTEM_PIXELS;
+static struct {
+    const char *id;
+    const char *title;
+    uint32_t default_pixels;
+} functions[ENG_LED_MAX_FUNCTIONS];
+static size_t function_count;
+static bool started;
 
 static unsigned brightness = 30;
 static TaskHandle_t task;
@@ -83,7 +101,8 @@ void eng_status_led_blip(uint32_t pixels, eng_led_color_t color)
 {
     const int64_t until = now_ms() + BLIP_MS;
     taskENTER_CRITICAL(&mux);
-    for (unsigned i = 0; i < PIXELS; ++i) {
+    pixels = led_resolve_pixels(pixels, system_mask);
+    for (unsigned i = 0; i < MAX_PIXELS; ++i) {
         if (pixels & (1u << i)) {
             blip_until[i] = until;
             blip_color[i] = color;
@@ -94,7 +113,100 @@ void eng_status_led_blip(uint32_t pixels, eng_led_color_t color)
 
 size_t eng_status_led_count(void)
 {
-    return PIXELS;
+    return pixel_count;
+}
+
+size_t eng_status_led_max_count(void)
+{
+    return MAX_PIXELS;
+}
+
+/* Reads "count" and "roles" and works out the pixel masks. Pixels without a
+ * saved role take the first function whose default covers them, else
+ * "System" when CONFIG_ENG_STATUS_LED_SYSTEM_PIXELS covers them, else "Off". */
+static void apply_roles(void)
+{
+    char text[ENG_SETTING_STRING_LIMIT + 1] = "";
+    int32_t count = eng_settings_get_int(MODULE, "count");
+    eng_settings_get_str(MODULE, "roles", text, sizeof(text));
+    if (count < 1 || count > MAX_PIXELS) {
+        count = DEFAULT_COUNT;
+    }
+    taskENTER_CRITICAL(&mux);
+    const char *ids[ENG_LED_MAX_FUNCTIONS];
+    for (size_t i = 0; i < function_count; ++i) {
+        ids[i] = functions[i].id;
+    }
+    pixel_count = (unsigned)count;
+    led_roles_parse(text, pixel_count, ids, function_count, roles);
+    for (unsigned p = 0; p < pixel_count; ++p) {
+        if (roles[p] != LED_ROLE_DEFAULT) {
+            continue;
+        }
+        roles[p] = (DEFAULT_SYSTEM_PIXELS & (1u << p)) ? LED_ROLE_SYSTEM : LED_ROLE_OFF;
+        for (size_t f = 0; f < function_count; ++f) {
+            if (functions[f].default_pixels & (1u << p)) {
+                roles[p] = (uint8_t)(LED_ROLE_FUNCTION + f);
+                break;
+            }
+        }
+    }
+    system_mask = led_roles_mask(roles, pixel_count, LED_ROLE_SYSTEM);
+    taskEXIT_CRITICAL(&mux);
+}
+
+esp_err_t eng_status_led_add_function(const char *id, const char *title, uint32_t default_pixels)
+{
+    if (!led_function_id_valid(id) || title == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    taskENTER_CRITICAL(&mux);
+    esp_err_t err = function_count < ENG_LED_MAX_FUNCTIONS ? ESP_OK : ESP_ERR_NO_MEM;
+    for (size_t i = 0; err == ESP_OK && i < function_count; ++i) {
+        if (strcmp(functions[i].id, id) == 0) {
+            err = ESP_ERR_INVALID_STATE;
+        }
+    }
+    if (err == ESP_OK) {
+        functions[function_count].id = id;
+        functions[function_count].title = title;
+        functions[function_count].default_pixels = default_pixels;
+        ++function_count;
+    }
+    taskEXIT_CRITICAL(&mux);
+    if (err == ESP_OK && started) {
+        apply_roles(); /* added after the start: the saved roles may name it */
+    }
+    return err;
+}
+
+uint32_t eng_status_led_pixels(const char *function)
+{
+    if (function == NULL) {
+        return 0;
+    }
+    uint32_t mask = 0;
+    taskENTER_CRITICAL(&mux);
+    if (strcmp(function, "system") == 0) {
+        mask = system_mask;
+    }
+    for (size_t i = 0; i < function_count; ++i) {
+        if (strcmp(functions[i].id, function) == 0) {
+            mask = led_roles_mask(roles, pixel_count, (uint8_t)(LED_ROLE_FUNCTION + i));
+        }
+    }
+    taskEXIT_CRITICAL(&mux);
+    return mask;
+}
+
+const char *eng_status_led_function_id(size_t index)
+{
+    return index < function_count ? functions[index].id : NULL;
+}
+
+const char *eng_status_led_function_title(size_t index)
+{
+    return index < function_count ? functions[index].title : NULL;
 }
 
 /* ---- output -------------------------------------------------------------------- */
@@ -154,12 +266,14 @@ static esp_err_t out_init(void)
 
 static esp_err_t out_show(const eng_led_color_t *pixels)
 {
-    static uint8_t buf[PIXELS * BYTES_PER_PIXEL];
+    /* All supported pixels are sent; those past "count" stay dark, so a
+     * shorter count also switches off LEDs that were lit before. */
+    static uint8_t buf[MAX_PIXELS * BYTES_PER_PIXEL];
     esp_err_t err = rmt_tx_wait_all_done(channel, 100);
     if (err != ESP_OK) {
         return err;
     }
-    for (unsigned i = 0; i < PIXELS; ++i) {
+    for (unsigned i = 0; i < MAX_PIXELS; ++i) {
         uint8_t *p = &buf[i * BYTES_PER_PIXEL];
         p[0] = pixels[i].g; /* WS2812 and SK6812 expect green, red, blue (, white) */
         p[1] = pixels[i].r;
@@ -180,8 +294,12 @@ static void render(eng_led_color_t *out, int64_t now)
 {
     taskENTER_CRITICAL(&mux);
     led_stack_expire(&stack, now);
-    for (unsigned i = 0; i < PIXELS; ++i) {
-        const led_layer_t *layer = led_stack_top(&stack, i);
+    for (unsigned i = 0; i < MAX_PIXELS; ++i) {
+        if (i >= pixel_count) {
+            out[i] = (eng_led_color_t){0, 0, 0};
+            continue;
+        }
+        const led_layer_t *layer = led_stack_top(&stack, i, system_mask);
         eng_led_color_t color = {0, 0, 0};
         uint8_t level = 0;
         if (layer != NULL) {
@@ -200,8 +318,8 @@ static void render(eng_led_color_t *out, int64_t now)
 static void led_task(void *arg)
 {
     (void)arg;
-    eng_led_color_t frame[PIXELS];
-    eng_led_color_t shown[PIXELS];
+    eng_led_color_t frame[MAX_PIXELS];
+    eng_led_color_t shown[MAX_PIXELS];
     memset(shown, 0xFF, sizeof(shown)); /* force the first output */
     int failures = 0;
     TickType_t wake = xTaskGetTickCount();
@@ -271,6 +389,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         case ENG_EVENT_SETTING_CHANGED: {
             const eng_event_setting_t *s = data;
             if (strcmp(s->module, MODULE) == 0) {
+                apply_roles();
                 apply_settings();
             }
             break;
@@ -321,6 +440,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 static const eng_setting_def_t settings[] = {
     ENG_SETTING_INT("brightness", "Brightness", "In percent.", 30, 1, 100, 0),
+    /* Edited in the LED list of the settings page (eng_status_led_web). */
+    ENG_SETTING_INT("count", "Number of LEDs", NULL, DEFAULT_COUNT, 1, MAX_PIXELS, ENG_SETTING_F_HIDDEN),
+    ENG_SETTING_STRING("roles", "LED roles", NULL, "", 0, ENG_SETTING_STRING_LIMIT, ENG_SETTING_F_HIDDEN),
     ENG_SETTING_BOOL("normal", "Light when everything is fine",
                      "Dim green while the device runs normally. Off: the LED only lights up for "
                      "other states.",
@@ -342,6 +464,8 @@ static esp_err_t led_init(void)
 
 static esp_err_t led_start(void)
 {
+    started = true;
+    apply_roles();
     apply_settings();
     esp_err_t err = out_init();
     if (err != ESP_OK) {
@@ -352,7 +476,8 @@ static esp_err_t led_start(void)
         return ESP_ERR_NO_MEM;
     }
     eng_identify_set_available();
-    ESP_LOGI(TAG, "Status LED on GPIO %d (%d pixel%s)", CONFIG_ENG_STATUS_LED_GPIO, PIXELS, PIXELS == 1 ? "" : "s");
+    ESP_LOGI(TAG, "Status LED on GPIO %d (%u pixel%s)", CONFIG_ENG_STATUS_LED_GPIO, pixel_count,
+             pixel_count == 1 ? "" : "s");
     return ESP_OK;
 }
 
@@ -380,7 +505,7 @@ static void led_describe(eng_status_t *st)
 {
     char source[LED_SOURCE_MAX + 1] = "";
     taskENTER_CRITICAL(&mux);
-    const led_layer_t *top = led_stack_top(&stack, 0);
+    const led_layer_t *top = led_stack_top(&stack, 0, system_mask);
     if (top != NULL) {
         strcpy(source, top->source);
     }

@@ -9,6 +9,11 @@
  * (start, network, failed modules, updates, restart, identify); a project
  * adds its own layers with eng_status_led_set(). No module has to know the
  * LED: it listens to events.
+ *
+ * What each LED shows is a setting ("roles", Settings -> Status LED):
+ * "System" (the engine states), "Off" or a function the project added with
+ * eng_status_led_add_function(), for example "Tester". The project asks
+ * eng_status_led_pixels() which LEDs belong to its function.
  */
 
 #pragma once
@@ -58,6 +63,12 @@ enum {
 
 /** All pixels. */
 #define ENG_LED_ALL_PIXELS 0xFFFFFFFFu
+/** The LEDs whose role is "System"; may be combined with other bits. */
+#define ENG_LED_SYSTEM_PIXELS (1u << 31)
+/** Longest supported chain. */
+#define ENG_LED_MAX_PIXELS 16
+/** Functions a project can add. */
+#define ENG_LED_MAX_FUNCTIONS 4
 
 /**
  * Sets or replaces the layer of `source` (at most 15 characters).
@@ -77,8 +88,31 @@ esp_err_t eng_status_led_clear(const char *source);
  */
 void eng_status_led_blip(uint32_t pixels, eng_led_color_t color);
 
-/** Number of pixels (1 for a plain LED). */
+/** Number of pixels (1 for a plain LED); setting "count". */
 size_t eng_status_led_count(void);
+
+/** Largest possible count: ENG_LED_MAX_PIXELS, 1 for a plain LED. */
+size_t eng_status_led_max_count(void);
+
+/**
+ * Adds a function the user can assign to LEDs, e.g. ("tester", "Tester").
+ * `id`: 1..12 characters a-z, 0-9, '_', '-'. `title` is English (translated
+ * in the web interface). `default_pixels`: LEDs that show the function until
+ * the user changes the roles. Strings must outlive the program. Call it in
+ * a module's init.
+ */
+esp_err_t eng_status_led_add_function(const char *id, const char *title, uint32_t default_pixels);
+
+/**
+ * LEDs that currently show `function` ("system" or an id from
+ * eng_status_led_add_function()). Changes when the user changes the roles,
+ * so ask again before setting a layer; 0 when no LED shows it.
+ */
+uint32_t eng_status_led_pixels(const char *function);
+
+/** Added functions, for user interfaces. NULL past the end. */
+const char *eng_status_led_function_id(size_t index);
+const char *eng_status_led_function_title(size_t index);
 
 #ifdef __cplusplus
 }
