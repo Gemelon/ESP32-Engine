@@ -28,7 +28,10 @@ menuconfig → **ESP32 Engine: real-time clock**:
 | PCF8563 | PCF8563, BM8563 | 0x51 |
 | Project driver | any chip, see below | |
 
-Pins: **ESP32 Engine: I2C bus** (EBCTester: SDA 15, SCL 16).
+Pins: **ESP32 Engine: I2C bus** (EBCTester: SDA 15, SCL 16). Hardware
+setting `rtc.fitted` ("RTC chip fitted", default on): off, or I2C pins -1,
+means no chip; the module then runs without one. In the maker mode the
+module waits for the hardware setup.
 
 ## Another chip
 

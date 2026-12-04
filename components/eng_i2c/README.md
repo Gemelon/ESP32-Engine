@@ -8,7 +8,12 @@ I2C chips (for example `eng_rtc`) require it and get their devices here, so
 several chips can share the same two pins.
 
 menuconfig → **ESP32 Engine: I2C bus**: SDA, SCL (EBCTester: 15, 16),
-internal pull-ups.
+internal pull-ups. These are the defaults of the hardware settings
+`i2c.sda`, `i2c.scl`, `i2c.pullups` (changeable in the maker mode). A module
+that uses the bus calls `eng_i2c_register_settings()` in its init and
+`eng_i2c_pins()` in its `pins` callback. In the maker mode without an active
+configuration, and with a pin set to -1, `eng_i2c_bus()` returns
+`ESP_ERR_INVALID_STATE`.
 
 ```c
 i2c_master_dev_handle_t dev;

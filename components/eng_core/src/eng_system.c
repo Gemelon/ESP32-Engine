@@ -164,3 +164,17 @@ BaseType_t eng_task_create(TaskFunction_t fn, const char *name, uint32_t stack_s
 {
     return xTaskCreatePinnedToCore(fn, name, stack_size, arg, priority, handle, eng_task_core());
 }
+
+const char *eng_version(void)
+{
+    return ENG_VERSION;
+}
+
+const char *eng_version_git(void)
+{
+#ifdef ENG_GIT_DESCRIBE
+    return ENG_GIT_DESCRIBE;
+#else
+    return "";
+#endif
+}

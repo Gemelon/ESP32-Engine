@@ -4,14 +4,14 @@
 menu "ESP32 Engine: I2C bus"
     config ENG_I2C_SDA_GPIO
         int "SDA GPIO"
-        range 0 56
+        range -1 56
         default 15
         help
             EBCTester board: SDA 15, SCL 16.
 
     config ENG_I2C_SCL_GPIO
         int "SCL GPIO"
-        range 0 56
+        range -1 56
         default 16
 
     config ENG_I2C_INTERNAL_PULLUPS

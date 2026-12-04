@@ -28,6 +28,8 @@ license and copyright texts verbatim.
   module.
 - Public API changes: additions are fine; removals or behavior changes need a
   MAJOR version and a migration note in `CHANGELOG.md`.
+- A release raises `ENG_VERSION` in `components/eng_core/include/eng_version.h`
+  together with its `CHANGELOG.md` entry and the tag `v<version>`.
 
 ## Checks before finishing a change
 

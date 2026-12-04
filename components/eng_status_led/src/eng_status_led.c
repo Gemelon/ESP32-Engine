@@ -15,25 +15,31 @@
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
-#if CONFIG_ENG_STATUS_LED_GPIO_LED
 #include "driver/gpio.h"
-#define MAX_PIXELS 1
-#if CONFIG_ENG_STATUS_LED_ACTIVE_LOW
-#define ACTIVE_LOW 1
-#else
-#define ACTIVE_LOW 0
-#endif
-#else
 #include "driver/rmt_encoder.h"
 #include "driver/rmt_tx.h"
 #include "soc/soc_caps.h"
+
+/* LED type, GPIO and polarity are hardware settings (sdkconfig values are
+ * the defaults; changeable in the maker mode). Both drivers are built in. */
 #define MAX_PIXELS ENG_LED_MAX_PIXELS
-#if CONFIG_ENG_STATUS_LED_SK6812_RGBW
-#define BYTES_PER_PIXEL 4
+#if CONFIG_ENG_STATUS_LED_GPIO_LED
+#define DEFAULT_TYPE "gpio"
+#elif CONFIG_ENG_STATUS_LED_SK6812_RGBW
+#define DEFAULT_TYPE "sk6812"
 #else
-#define BYTES_PER_PIXEL 3
+#define DEFAULT_TYPE "ws2812"
 #endif
+#if defined(CONFIG_ENG_STATUS_LED_ACTIVE_LOW) && CONFIG_ENG_STATUS_LED_ACTIVE_LOW
+#define DEFAULT_ACTIVE_LOW true
+#else
+#define DEFAULT_ACTIVE_LOW false
 #endif
+
+typedef enum { TYPE_WS2812, TYPE_SK6812, TYPE_GPIO } led_type_t;
+static led_type_t led_type = TYPE_WS2812;
+static int led_gpio = -1;
+static bool active_low;
 
 static const char *TAG = "eng_status_led";
 static const char *MODULE = "led";
@@ -116,9 +122,16 @@ size_t eng_status_led_count(void)
     return pixel_count;
 }
 
+static led_type_t read_type(void)
+{
+    char text[8];
+    eng_settings_get_str(MODULE, "type", text, sizeof(text));
+    return strcmp(text, "gpio") == 0 ? TYPE_GPIO : strcmp(text, "sk6812") == 0 ? TYPE_SK6812 : TYPE_WS2812;
+}
+
 size_t eng_status_led_max_count(void)
 {
-    return MAX_PIXELS;
+    return read_type() == TYPE_GPIO ? 1 : MAX_PIXELS;
 }
 
 /* Reads "count" and "roles" and works out the pixel masks. Pixels without a
@@ -131,6 +144,9 @@ static void apply_roles(void)
     eng_settings_get_str(MODULE, "roles", text, sizeof(text));
     if (count < 1 || count > MAX_PIXELS) {
         count = DEFAULT_COUNT;
+    }
+    if (read_type() == TYPE_GPIO) {
+        count = 1; /* a plain LED */
     }
     taskENTER_CRITICAL(&mux);
     const char *ids[ENG_LED_MAX_FUNCTIONS];
@@ -211,37 +227,24 @@ const char *eng_status_led_function_title(size_t index)
 
 /* ---- output -------------------------------------------------------------------- */
 
-#if CONFIG_ENG_STATUS_LED_GPIO_LED
-
-static esp_err_t out_init(void)
-{
-    const gpio_config_t cfg = {
-        .pin_bit_mask = 1ULL << CONFIG_ENG_STATUS_LED_GPIO,
-        .mode = GPIO_MODE_OUTPUT,
-    };
-    esp_err_t err = gpio_config(&cfg);
-    if (err == ESP_OK) {
-        err = gpio_set_level(CONFIG_ENG_STATUS_LED_GPIO, ACTIVE_LOW);
-    }
-    return err;
-}
-
-static esp_err_t out_show(const eng_led_color_t *pixels)
-{
-    /* A plain LED is on when the color is bright enough at full brightness. */
-    const bool on = pixels[0].r + pixels[0].g + pixels[0].b > 0;
-    return gpio_set_level(CONFIG_ENG_STATUS_LED_GPIO, on != ACTIVE_LOW);
-}
-
-#else
-
 static rmt_channel_handle_t channel;
 static rmt_encoder_handle_t encoder;
 
 static esp_err_t out_init(void)
 {
+    if (led_type == TYPE_GPIO) {
+        const gpio_config_t cfg = {
+            .pin_bit_mask = 1ULL << led_gpio,
+            .mode = GPIO_MODE_OUTPUT,
+        };
+        esp_err_t err = gpio_config(&cfg);
+        if (err == ESP_OK) {
+            err = gpio_set_level(led_gpio, active_low);
+        }
+        return err;
+    }
     const rmt_tx_channel_config_t cfg = {
-        .gpio_num = CONFIG_ENG_STATUS_LED_GPIO,
+        .gpio_num = led_gpio,
         .clk_src = RMT_CLK_SRC_DEFAULT,
         .resolution_hz = 10 * 1000 * 1000, /* 0.1 us per tick */
         .mem_block_symbols = SOC_RMT_MEM_WORDS_PER_CHANNEL, /* one block: 64 or 48 */
@@ -266,27 +269,31 @@ static esp_err_t out_init(void)
 
 static esp_err_t out_show(const eng_led_color_t *pixels)
 {
+    if (led_type == TYPE_GPIO) {
+        /* A plain LED is on when the color is bright enough at full brightness. */
+        const bool on = pixels[0].r + pixels[0].g + pixels[0].b > 0;
+        return gpio_set_level(led_gpio, on != active_low);
+    }
     /* All supported pixels are sent; those past "count" stay dark, so a
      * shorter count also switches off LEDs that were lit before. */
-    static uint8_t buf[MAX_PIXELS * BYTES_PER_PIXEL];
+    static uint8_t buf[MAX_PIXELS * 4];
+    const size_t bytes_per_pixel = led_type == TYPE_SK6812 ? 4 : 3;
     esp_err_t err = rmt_tx_wait_all_done(channel, 100);
     if (err != ESP_OK) {
         return err;
     }
     for (unsigned i = 0; i < MAX_PIXELS; ++i) {
-        uint8_t *p = &buf[i * BYTES_PER_PIXEL];
+        uint8_t *p = &buf[i * bytes_per_pixel];
         p[0] = pixels[i].g; /* WS2812 and SK6812 expect green, red, blue (, white) */
         p[1] = pixels[i].r;
         p[2] = pixels[i].b;
-#if BYTES_PER_PIXEL == 4
-        p[3] = 0;
-#endif
+        if (bytes_per_pixel == 4) {
+            p[3] = 0;
+        }
     }
     const rmt_transmit_config_t tx = {.loop_count = 0};
-    return rmt_transmit(channel, encoder, buf, sizeof(buf), &tx);
+    return rmt_transmit(channel, encoder, buf, MAX_PIXELS * bytes_per_pixel, &tx);
 }
-
-#endif
 
 /* ---- rendering ------------------------------------------------------------------ */
 
@@ -438,8 +445,15 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 /* ---- module ------------------------------------------------------------------------ */
 
+static const char *const type_options[] = {"ws2812", "sk6812", "gpio", NULL};
+
 static const eng_setting_def_t settings[] = {
     ENG_SETTING_INT("brightness", "Brightness", "In percent.", 30, 1, 100, 0),
+    ENG_SETTING_ENUM("type", "LED type", "ws2812: WS2812/WS2812B chain, sk6812: SK6812 RGBW chain, gpio: plain LED.",
+                     type_options, DEFAULT_TYPE, ENG_SETTING_F_HARDWARE),
+    ENG_SETTING_GPIO("gpio", "LED GPIO", "Data line of the chain or the plain LED.", CONFIG_ENG_STATUS_LED_GPIO),
+    ENG_SETTING_BOOL("active_low", "Plain LED lights when the GPIO is low", NULL, DEFAULT_ACTIVE_LOW,
+                     ENG_SETTING_F_HARDWARE),
     /* Edited in the LED list of the settings page (eng_status_led_web). */
     ENG_SETTING_INT("count", "Number of LEDs", NULL, DEFAULT_COUNT, 1, MAX_PIXELS, ENG_SETTING_F_HIDDEN),
     ENG_SETTING_STRING("roles", "LED roles", NULL, "", 0, ENG_SETTING_STRING_LIMIT, ENG_SETTING_F_HIDDEN),
@@ -465,18 +479,25 @@ static esp_err_t led_init(void)
 static esp_err_t led_start(void)
 {
     started = true;
+    led_type = read_type();
+    led_gpio = eng_settings_get_int(MODULE, "gpio");
+    active_low = eng_settings_get_bool(MODULE, "active_low");
     apply_roles();
     apply_settings();
+    if (led_gpio < 0) {
+        ESP_LOGI(TAG, "No status LED (GPIO -1)");
+        return ESP_OK;
+    }
     esp_err_t err = out_init();
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Cannot use the LED on GPIO %d: %s", CONFIG_ENG_STATUS_LED_GPIO, esp_err_to_name(err));
+        ESP_LOGE(TAG, "Cannot use the LED on GPIO %d: %s", led_gpio, esp_err_to_name(err));
         return err;
     }
     if (eng_task_create(led_task, "eng_led", 3072, NULL, 2, &task) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
     eng_identify_set_available();
-    ESP_LOGI(TAG, "Status LED on GPIO %d (%u pixel%s)", CONFIG_ENG_STATUS_LED_GPIO, pixel_count,
+    ESP_LOGI(TAG, "Status LED on GPIO %d (%u pixel%s)", led_gpio, pixel_count,
              pixel_count == 1 ? "" : "s");
     return ESP_OK;
 }
@@ -510,11 +531,16 @@ static void led_describe(eng_status_t *st)
         strcpy(source, top->source);
     }
     taskEXIT_CRITICAL(&mux);
-    eng_status_add(st, "GPIO", "%d", CONFIG_ENG_STATUS_LED_GPIO);
+    eng_status_add(st, "GPIO", "%d", led_gpio);
     eng_status_add(st, "Showing", "%s", source[0] ? layer_word(source) : "off");
     if (task == NULL) {
         eng_status_add(st, "Output", "%s", "failed");
     }
+}
+
+static void led_pins(eng_pins_t *pins)
+{
+    eng_pins_add(pins, eng_settings_get_int(MODULE, "gpio"), "LED GPIO", false);
 }
 
 static eng_module_t led_module = {
@@ -524,5 +550,7 @@ static eng_module_t led_module = {
     .start = led_start,
     .describe = led_describe,
     .can_disable = true,
+    .hardware = true,
+    .pins = led_pins,
 };
 ENG_MODULE_REGISTER(led_module);

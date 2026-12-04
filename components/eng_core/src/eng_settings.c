@@ -33,6 +33,12 @@ static size_t total;
 static SemaphoreHandle_t lock;
 static StaticSemaphore_t lock_buffer;
 
+/* Hardware settings keep their default outside the maker mode. */
+static bool fixed(const eng_setting_def_t *def)
+{
+    return (def->flags & ENG_SETTING_F_HARDWARE) && eng_hw_use_defaults();
+}
+
 static bool is_string_type(const eng_setting_def_t *def)
 {
     return def->type == ENG_SETTING_TYPE_STRING || def->type == ENG_SETTING_TYPE_ENUM;
@@ -224,6 +230,10 @@ static esp_err_t store_int(const char *module, const char *key, int32_t v)
         return ESP_ERR_NOT_FOUND;
     }
     const eng_setting_def_t *def = &g->defs[i];
+    if (fixed(def)) {
+        xSemaphoreGive(lock);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
     if (is_string_type(def)) {
         xSemaphoreGive(lock);
         return ESP_ERR_INVALID_ARG;
@@ -276,6 +286,10 @@ esp_err_t eng_settings_set_str(const char *module, const char *key, const char *
         return ESP_ERR_NOT_FOUND;
     }
     const eng_setting_def_t *def = &g->defs[i];
+    if (fixed(def)) {
+        xSemaphoreGive(lock);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
     if (!is_string_type(def) || !eng_setting_str_valid(def, value)) {
         xSemaphoreGive(lock);
         return ESP_ERR_INVALID_ARG;
@@ -367,7 +381,7 @@ int32_t eng_settings_get_int(const char *module, const char *key)
     size_t i;
     const bool found = lookup(module, key, &g, &i) && !is_string_type(&g->defs[i]);
     if (found) {
-        v = g->values[i].i;
+        v = fixed(&g->defs[i]) ? g->defs[i].def_int : g->values[i].i;
     }
     xSemaphoreGive(lock);
     if (!found) {
@@ -391,7 +405,8 @@ esp_err_t eng_settings_get_str(const char *module, const char *key, char *buf, s
     esp_err_t err = ESP_ERR_NOT_FOUND;
     if (lookup(module, key, &g, &i)) {
         if (is_string_type(&g->defs[i])) {
-            err = strlcpy(buf, g->values[i].s, len) < len ? ESP_OK : ESP_ERR_INVALID_SIZE;
+            const char *value = fixed(&g->defs[i]) ? default_str(&g->defs[i]) : g->values[i].s;
+            err = strlcpy(buf, value, len) < len ? ESP_OK : ESP_ERR_INVALID_SIZE;
         } else {
             err = ESP_ERR_INVALID_ARG;
         }
@@ -452,9 +467,62 @@ bool eng_settings_is_set(const char *module, const char *key)
     size_t i;
     if (lookup(module, key, &g, &i)) {
         const eng_setting_def_t *def = &g->defs[i];
-        differs = is_string_type(def) ? strcmp(g->values[i].s, default_str(def)) != 0
-                                      : g->values[i].i != def->def_int;
+        differs = !fixed(def) && (is_string_type(def) ? strcmp(g->values[i].s, default_str(def)) != 0
+                                                      : g->values[i].i != def->def_int);
     }
     xSemaphoreGive(lock);
     return differs;
+}
+
+/* ---- titles of groups that are not modules ---------------------------------- */
+
+#define GROUP_TITLES_MAX 8
+
+static struct {
+    char group[ENG_NAME_MAX + 1];
+    const char *title;
+} group_titles[GROUP_TITLES_MAX];
+
+esp_err_t eng_settings_set_group_title(const char *group, const char *title)
+{
+    if (group == NULL || title == NULL || strlen(group) > ENG_NAME_MAX || lock == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t err = ESP_ERR_NO_MEM;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    for (size_t i = 0; i < GROUP_TITLES_MAX; ++i) {
+        if (group_titles[i].title == NULL || strcmp(group_titles[i].group, group) == 0) {
+            strlcpy(group_titles[i].group, group, sizeof(group_titles[i].group));
+            group_titles[i].title = title;
+            err = ESP_OK;
+            break;
+        }
+    }
+    xSemaphoreGive(lock);
+    return err;
+}
+
+const char *eng_settings_group_title(const char *group)
+{
+    if (group == NULL) {
+        return "";
+    }
+    if (strcmp(group, "system") == 0) {
+        return "System";
+    }
+    const eng_module_t *m = eng_module_find(group);
+    if (m != NULL && m->title != NULL) {
+        return m->title;
+    }
+    const char *title = group;
+    if (lock != NULL) {
+        xSemaphoreTake(lock, portMAX_DELAY);
+        for (size_t i = 0; i < GROUP_TITLES_MAX && group_titles[i].title; ++i) {
+            if (strcmp(group_titles[i].group, group) == 0) {
+                title = group_titles[i].title;
+            }
+        }
+        xSemaphoreGive(lock);
+    }
+    return title;
 }

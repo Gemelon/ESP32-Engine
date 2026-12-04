@@ -28,6 +28,10 @@
   <div id="menu-pop" class="menu-pop" role="menu" hidden></div>
 
   <main>
+    <div id="hardware-banner" class="banner" hidden>
+      <span data-t>Maker mode: the hardware is not set up yet. No GPIO is used until you save an active configuration.</span>
+      <a class="btn btn-primary" href="#hardware" data-t>Set up hardware</a>
+    </div>
     <section id="view-login" class="view" hidden>
       <form id="login-form" class="card card-narrow">
         <h1 data-t>Log in</h1>
@@ -61,6 +65,22 @@
       </div>
       <div id="settings-groups" class="grid"></div>
       <div id="settings-extensions" class="grid"></div>
+    </section>
+
+    <section id="view-hardware" class="view" data-tab="hardware" hidden>
+      <form id="hardware-form" class="card">
+        <h2 data-t>Hardware</h2>
+        <p data-t>Enter the GPIOs of your device. Use -1 for pins that are not connected. Flash, PSRAM, USB and console pins are reserved. Nothing is switched on before the configuration is active; changes take effect after the restart.</p>
+        <div id="hardware-groups"></div>
+        <ul id="hardware-problems" class="problems" hidden></ul>
+        <label class="field-inline hardware-active">
+          <input id="hardware-active" type="checkbox">
+          <span data-t>Configuration active: use the hardware after the restart</span>
+        </label>
+        <div class="actions">
+          <button id="hardware-save" class="btn btn-primary" type="submit" data-t>Save and restart</button>
+        </div>
+      </form>
     </section>
 
     <section id="view-system" class="view" data-tab="system" hidden>

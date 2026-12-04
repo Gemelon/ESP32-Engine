@@ -17,6 +17,11 @@
 #include "sdkconfig.h"
 
 static const char *TAG = "eng_rtc";
+static const char *MODULE = "rtc";
+
+static const eng_setting_def_t settings[] = {
+    ENG_SETTING_BOOL("fitted", "RTC chip fitted", "Uses the I2C bus.", true, ENG_SETTING_F_HARDWARE),
+};
 
 #define SYNC_INTERVAL_MS (6UL * 60 * 60 * 1000)
 #define NOTIFY_WRITE 1u
@@ -128,12 +133,23 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 static esp_err_t rtc_init(void)
 {
+    esp_err_t err = eng_settings_register(MODULE, settings, ENG_ARRAY_SIZE(settings));
+    if (err == ESP_OK) {
+        err = eng_i2c_register_settings();
+    }
     /* In init, so a time set by a module started earlier is not missed. */
-    return esp_event_handler_register(ENG_EVENT, ENG_EVENT_TIME_SET, on_event, NULL);
+    if (err == ESP_OK) {
+        err = esp_event_handler_register(ENG_EVENT, ENG_EVENT_TIME_SET, on_event, NULL);
+    }
+    return err;
 }
 
 static esp_err_t rtc_start(void)
 {
+    if (!eng_settings_get_bool(MODULE, "fitted") || !eng_i2c_configured()) {
+        ESP_LOGI(TAG, "No RTC chip fitted");
+        return ESP_OK;
+    }
     driver = configured_driver();
     if (driver == NULL || driver->read == NULL || driver->write == NULL) {
         ESP_LOGE(TAG, "No RTC chip driver (menuconfig or eng_rtc_set_driver)");
@@ -164,6 +180,10 @@ static esp_err_t rtc_start(void)
 
 static void rtc_describe(eng_status_t *st)
 {
+    if (!eng_settings_get_bool(MODULE, "fitted") || !eng_i2c_configured()) {
+        eng_status_add(st, "Chip", "%s", "not fitted");
+        return;
+    }
     if (driver == NULL || dev == NULL) {
         return;
     }
@@ -175,6 +195,13 @@ static void rtc_describe(eng_status_t *st)
     }
 }
 
+static void rtc_pins(eng_pins_t *pins)
+{
+    if (eng_settings_get_bool(MODULE, "fitted")) {
+        eng_i2c_pins(pins);
+    }
+}
+
 static eng_module_t rtc_module = {
     .name = "rtc",
     .title = "Real-time clock",
@@ -182,5 +209,7 @@ static eng_module_t rtc_module = {
     .start = rtc_start,
     .describe = rtc_describe,
     .can_disable = true,
+    .hardware = true,
+    .pins = rtc_pins,
 };
 ENG_MODULE_REGISTER(rtc_module);

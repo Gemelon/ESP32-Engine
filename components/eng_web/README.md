@@ -120,6 +120,17 @@ Engine.onPage('my-header', (root) => {
 });
 ```
 
+## Hardware page (maker mode)
+
+With `CONFIG_ENG_MAKER_MODE` and a device in the maker mode, Administration
+gets the page **Hardware**: every setting flagged `ENG_SETTING_F_HARDWARE`
+(grouped by module), the switch "Configuration active" and "Save and
+restart". Activating fails with a list of GPIO problems (required, invalid,
+reserved, used twice); the settings are saved anyway, the configuration stays
+inactive. While it is inactive a banner on every page points to the page.
+API: `GET /api/hardware`, `POST /api/hardware {"changes":[...],"active":true}`.
+`GET /api/ui` reports `hardware: {mode, active}`.
+
 ## Settings (`web`)
 
 | Key | Type | Notes |

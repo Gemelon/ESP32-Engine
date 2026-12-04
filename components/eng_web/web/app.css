@@ -255,6 +255,14 @@ main { width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px 20px 48px; 
   border: 1px solid var(--warn);
 }
 
+#hardware-banner { margin-bottom: 16px; }
+.hardware-group { border: 0; border-top: 1px solid var(--border); margin: 0; padding: 14px 0 4px; }
+.hardware-group legend { font-weight: 600; padding: 0; margin-bottom: 10px; }
+.hardware-group .hardware-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 16px; }
+.hardware-active { margin: 16px 0; }
+.problems { margin: 12px 0; padding: 10px 14px 10px 30px; border: 1px solid var(--danger); border-radius: var(--radius); color: var(--danger); }
+.badge-waiting { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+
 .toast {
   position: fixed;
   bottom: 20px;
@@ -318,3 +326,4 @@ main { width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px 20px 48px; 
   .footer { padding: 10px 12px; }
   .grid { grid-template-columns: 1fr; }
 }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; }

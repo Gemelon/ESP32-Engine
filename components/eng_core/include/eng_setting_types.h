@@ -36,6 +36,14 @@ typedef enum {
 #define ENG_SETTING_F_HIDDEN    (1u << 3)
 /** Shown, but user interfaces must not change it. */
 #define ENG_SETTING_F_READ_ONLY (1u << 4)
+/**
+ * Hardware setting (bus, chip type, baud rate, ...). Changeable only in the
+ * maker mode, on the Hardware page; otherwise it always has its default (the
+ * board values from sdkconfig). Takes effect after a restart.
+ */
+#define ENG_SETTING_F_HARDWARE  (1u << 5)
+/** Hardware setting that is a GPIO number (-1: not used); checked for conflicts. */
+#define ENG_SETTING_F_GPIO      ((1u << 6) | ENG_SETTING_F_HARDWARE)
 
 typedef struct {
     /** Unique within the module, at most ENG_NAME_MAX characters. */
@@ -74,6 +82,10 @@ typedef struct {
 #define ENG_SETTING_ENUM(k, lbl, hlp, opts, def, fl) \
     { .key = (k), .label = (lbl), .help = (hlp), .type = ENG_SETTING_TYPE_ENUM, \
       .flags = (fl), .def_str = (def), .options = (opts) }
+
+/** GPIO number of a hardware pin, -1 = not used. `def` usually comes from sdkconfig. */
+#define ENG_SETTING_GPIO(k, lbl, hlp, def) \
+    ENG_SETTING_INT(k, lbl, hlp, def, -1, 63, ENG_SETTING_F_GPIO)
 
 /** Largest string value the settings service stores (bytes, without NUL). */
 #define ENG_SETTING_STRING_LIMIT 255

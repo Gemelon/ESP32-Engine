@@ -16,6 +16,7 @@
   ];
   const state = {
     session: null,
+    hardware: { mode: 'fixed', active: true },
     navStyle: 'tabs',
     sections: [],
     nav: [],
@@ -263,7 +264,10 @@
   function buildNav() {
     const sections = state.sections.map((section) => ({ ...section, pages: [] }));
     const byId = Object.fromEntries(sections.map((section) => [section.id, section]));
-    const pages = [...BUILTIN_PAGES, ...state.pages.filter((page) => page.placement === 'tab')];
+    const builtin = state.hardware.mode === 'maker'
+      ? [...BUILTIN_PAGES, { id: 'hardware', title: 'Hardware', order: 150, section: ADMIN, builtin: true }]
+      : BUILTIN_PAGES;
+    const pages = [...builtin, ...state.pages.filter((page) => page.placement === 'tab')];
     for (const page of pages) {
       const section = byId[page.section] || byId[ADMIN];
       if (section) section.pages.push(page);
@@ -390,6 +394,7 @@
 
     stopStatusTimer();
     if (id === 'system') loadTimeSource();
+    if (id === 'hardware') loadHardware();
     if (id === 'overview') {
       loadStatus();
       state.statusTimer = setInterval(loadStatus, 5000);
@@ -424,6 +429,7 @@
     $('device-info').replaceChildren(...facts([
       ['Project', d.project],
       ['Firmware', d.version],
+      ['ESP32 Engine', d.engineGit && d.engineGit !== 'v' + d.engine ? `${d.engine} (${d.engineGit})` : d.engine],
       ['ESP-IDF', d.idf],
       ['Chip', t('{chip} (rev. {rev})', { chip: d.chip, rev: d.revision })],
       ['Device ID', d.id],
@@ -620,6 +626,94 @@
   }
 
   $('restart').addEventListener('click', restart);
+
+  /* ---- hardware (maker mode) ---------------------------------------------- */
+
+  let hardwareEntries = [];
+
+  function pinName(module, label) {
+    return t('{module}: {label}', { module: t(module), label: t(label) });
+  }
+
+  function problemText(p) {
+    const pin = pinName(p.module, p.label);
+    switch (p.kind) {
+      case 'missing': return t('{pin} is required.', { pin });
+      case 'invalid': return t('GPIO {gpio} ({pin}) does not exist on this chip.', { gpio: p.gpio, pin });
+      case 'reserved': return t('GPIO {gpio} ({pin}) is reserved for flash, PSRAM, USB or the console.', { gpio: p.gpio, pin });
+      default: return t('GPIO {gpio} is used twice: {pin} and {other}.', { gpio: p.gpio, pin, other: pinName(p.otherModule, p.otherLabel) });
+    }
+  }
+
+  function showProblems(problems) {
+    const list = $('hardware-problems');
+    list.replaceChildren(...(problems || []).map((p) => el('li', { text: problemText(p) })));
+    list.hidden = !list.children.length;
+  }
+
+  async function loadHardware() {
+    let data;
+    try {
+      data = await api('GET', '/api/hardware');
+    } catch (error) {
+      if (error.status && error.status !== 401) toast(error.message, 'error');
+      return;
+    }
+    hardwareEntries = [];
+    $('hardware-groups').replaceChildren(...data.groups.map((group) => {
+      const entries = group.settings.map((setting) => settingField(group, setting));
+      for (const entry of entries) entry.group = group.module;
+      hardwareEntries.push(...entries);
+      return el('fieldset', { class: 'hardware-group' },
+        el('legend', { text: t(group.title) }),
+        el('div', { class: 'hardware-fields' }, entries.map((entry) => entry.field)));
+    }));
+    $('hardware-active').checked = data.active;
+    /* Problems of an active configuration are shown at once; an inactive one
+     * is still being edited. */
+    showProblems(data.active ? data.problems : []);
+  }
+
+  $('hardware-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    for (const entry of hardwareEntries) {
+      entry.field.classList.remove('field-error');
+      entry.error.hidden = true;
+    }
+    const active = $('hardware-active').checked;
+    if (!confirm(t(active ? 'Save, activate the hardware and restart?' : 'Save and restart?'))) return;
+    const save = $('hardware-save');
+    save.disabled = true;
+    try {
+      await api('POST', '/api/hardware', {
+        active,
+        changes: changedEntries(hardwareEntries).map((entry) => ({
+          module: entry.group, key: entry.setting.key, value: currentValue(entry),
+        })),
+      });
+      toast(t('Restarting…'));
+      waitForDevice();
+    } catch (error) {
+      const data = error.data || {};
+      for (const problem of data.errors || []) {
+        const entry = hardwareEntries.find((e) => e.group === problem.module && e.setting.key === problem.key);
+        if (entry) {
+          entry.field.classList.add('field-error');
+          entry.error.textContent = t(problem.message);
+          entry.error.hidden = false;
+        }
+      }
+      showProblems(data.problems);
+      if (data.problems && data.problems.length) {
+        $('hardware-active').checked = false;
+        toast(t('Saved, but not activated: please fix the GPIOs.'), 'error');
+      } else if (error.status !== 401) {
+        toast((data.errors || []).length ? t('Please check the marked fields.') : error.message, 'error');
+      }
+    } finally {
+      save.disabled = false;
+    }
+  });
   $('identify').addEventListener('click', async () => {
     try {
       await api('POST', '/api/system/identify');
@@ -889,7 +983,9 @@
       state.sections = ui.sections || [];
       state.navStyle = ui.navStyle === 'menus' ? 'menus' : 'tabs';
       state.startPage = ui.startPage || '';
+      state.hardware = ui.hardware || state.hardware;
       $('identify-card').hidden = !ui.identify;
+      $('hardware-banner').hidden = !(state.hardware.mode === 'maker' && !state.hardware.active);
     } catch (_) {
       state.pages = [];
       state.sections = [];

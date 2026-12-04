@@ -101,7 +101,7 @@ A failing module is marked `FAILED`. Modules that depend on it are skipped
 (`BLOCKED`). All other modules keep running.
 
 Module states: `REGISTERED`, `UNAVAILABLE`, `DISABLED`, `BLOCKED`, `FAILED`,
-`RUNNING`, `STOPPED`.
+`RUNNING`, `STOPPED`, `WAITING` (uses GPIOs, maker mode not set up).
 
 ### Settings service
 
@@ -117,7 +117,8 @@ eng_settings_register("ota", settings, ENG_ARRAY_SIZE(settings));
 
 Every setting has a type (`bool`, `int`, `string`, `enum`), a label, an
 optional help text, a default (normally taken from the module's Kconfig),
-limits and flags (`SECRET`, `REBOOT`, `ADVANCED`, `HIDDEN`, `READ_ONLY`).
+limits and flags (`SECRET`, `REBOOT`, `ADVANCED`, `HIDDEN`, `READ_ONLY`,
+`HARDWARE`, `GPIO`; see [Maker mode](#maker-mode)).
 The service validates every write, stores the value in an NVS namespace named
 after the module and posts `ENG_EVENT_SETTING_CHANGED`.
 
@@ -163,6 +164,52 @@ shows one card per module, again without the module depending on the web.
 helpers (`eng_device_name()`, `eng_device_id()`) live in the core so that every
 user interface uses the same implementation.
 
+### Maker mode
+
+Firmware that also runs on self-built devices enables `CONFIG_ENG_MAKER_MODE`
+(off by default). Then the hardware is not fixed at build time:
+
+- On the first start (and after a factory reset) the core reads
+  `CONFIG_ENG_MAKER_MODE_GPIO` (default 47) with pull-down and pull-up, never
+  driving it. Driven high from outside: **factory** (original board).
+  Low, open or unstable: **maker**. The result is saved; later starts do not
+  read the pin again.
+- Factory, and every device without the maker mode: hardware settings always
+  have their defaults, the board values from sdkconfig.
+- Maker: the user enters the hardware on **Administration → Hardware** and
+  saves "Configuration active". Until then **no module uses a GPIO**: modules
+  with `hardware = true` stay in `WAITING`, storage skips the SD card, the
+  network runs only the setup access point (no station, no time server), and
+  updates are not checked. Activating checks all GPIOs first: required pins,
+  pins that do not exist, reserved pins (`CONFIG_ENG_MAKER_MODE_RESERVED_GPIOS`:
+  flash, PSRAM, USB, console) and pins used twice.
+
+A module takes part like this:
+
+```c
+static const eng_setting_def_t settings[] = {
+    /* sdkconfig values are the defaults (= the original board) */
+    ENG_SETTING_GPIO("tx", "UART TX GPIO", NULL, CONFIG_MY_UART_TX),
+    ENG_SETTING_INT("baud", "Baud rate", NULL, 9600, 1200, 115200, ENG_SETTING_F_HARDWARE),
+};
+
+static void my_pins(eng_pins_t *pins)  /* optional: pins that depend on other settings */
+{
+    eng_pins_add(pins, eng_settings_get_int("my", "tx"), "UART TX GPIO", true);
+}
+
+static eng_module_t my_module = {
+    .name = "my", ...,
+    .hardware = true,   /* not started before the hardware is set up */
+    .pins = my_pins,    /* without it: all GPIO settings of the module, optional */
+};
+```
+
+Modules read the values with `eng_settings_get_*()` as usual; the core
+returns the defaults outside the maker mode. `eng_hw_mode()` and
+`eng_hw_active()` tell the state. Hardware settings are only shown on the
+Hardware page, never on the settings page.
+
 ## Optional integrations: glue components
 
 ESP-IDF resolves `REQUIRES` before Kconfig is known, so a dependency cannot be
@@ -185,6 +232,7 @@ Every module follows these rules. A module that breaks one is not merged.
 | Registration | Exactly one `eng_module_t`, registered with `ENG_MODULE_REGISTER`, component built with `WHOLE_ARCHIVE` |
 | Kconfig tracking | `CMakeLists.txt` adds its `Kconfig` to `CMAKE_CONFIGURE_DEPENDS`, so new options appear after an engine update without `idf.py reconfigure` |
 | Settings | Only through the settings service, defaults from Kconfig |
+| GPIOs | Every pin and hardware option is a setting flagged `ENG_SETTING_F_GPIO` or `ENG_SETTING_F_HARDWARE` (default from Kconfig). A module that drives pins sets `hardware = true` or checks `eng_hw_active()` before touching a GPIO |
 | Coupling | Only events, settings, or the public API of a declared dependency |
 | Failure | Return an error from `init`/`start`; never abort the system for a non-fatal problem |
 | UI text | English text only; translations map English to the target language. Every visible text needs a German entry (`tools/check_i18n.py`). Status values are single words or numbers, not sentences built with `%s`. Other C texts that reach the UI are marked with `ENG_TEXT("...")` |

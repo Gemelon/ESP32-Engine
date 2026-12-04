@@ -46,4 +46,38 @@ menu "ESP32 Engine: core"
         default 0 if ENG_TASK_AFFINITY_CPU0
         default 1 if ENG_TASK_AFFINITY_CPU1
         default -1
+
+    config ENG_MAKER_MODE
+        bool "Maker mode (hardware set up in the browser)"
+        default n
+        help
+            For firmware that also runs on self-built devices. On the first
+            start (and after a factory reset) the GPIO below is read:
+            driven high from outside means an original board ("factory"):
+            the board values from sdkconfig are used. Low, open or unstable
+            means a self-built device ("maker"): no module uses a GPIO until
+            the user has entered the pins on the page Administration ->
+            Hardware and saved "Configuration active". Only the setup access
+            point and the web interface run until then.
+            Off: the board values from sdkconfig are always used.
+
+    config ENG_MAKER_MODE_GPIO
+        int "GPIO that tells an original board from a self-built device"
+        depends on ENG_MAKER_MODE
+        range -1 63
+        default 47
+        help
+            Read once on the first start, with pull-down and pull-up, never
+            driven. -1: every device starts in the maker mode.
+
+    config ENG_MAKER_MODE_RESERVED_GPIOS
+        string "GPIOs the Hardware page refuses"
+        depends on ENG_MAKER_MODE
+        default "19,20,26-37,43,44" if IDF_TARGET_ESP32S3
+        default "6-11" if IDF_TARGET_ESP32
+        default ""
+        help
+            Flash, PSRAM, USB and console pins, as a list such as
+            "19,20,26-37". ESP32-S3 with octal PSRAM: 26-37 (flash 26-32,
+            PSRAM 33-37), USB 19/20, console UART 43/44.
 endmenu

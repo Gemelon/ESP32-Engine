@@ -294,7 +294,7 @@ static esp_err_t storage_init(void)
         }
     }
     storage_set_state(ENG_STORAGE_SD, false, false, false, false, "SD card support is disabled.");
-    return ESP_OK;
+    return storage_sd_register_settings();
 }
 
 static esp_err_t storage_start(void)
@@ -331,6 +331,8 @@ static void storage_describe(eng_status_t *st)
     eng_status_add(st, "Formatting", "%s", eng_storage_format_allowed() ? "allowed" : "disabled");
 }
 
+/* Internal storage uses no GPIO; the SD card only when the hardware is
+ * active (storage_sd_init), so the module itself is not `hardware`. */
 static eng_module_t storage_module = {
     .name = ENG_STORAGE_MODULE,
     .title = "Storage",
@@ -338,5 +340,6 @@ static eng_module_t storage_module = {
     .start = storage_start,
     .describe = storage_describe,
     .can_disable = true,
+    .pins = storage_sd_pins,
 };
 ENG_MODULE_REGISTER(storage_module);

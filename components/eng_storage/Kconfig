@@ -27,6 +27,7 @@ menu "ESP32 Engine: storage"
         default n
 
     if ENG_STORAGE_SD
+        comment "Bus and pins are defaults; in the maker mode they are set on the Hardware page."
         choice ENG_STORAGE_SD_BUS
             prompt "SD card bus"
             default ENG_STORAGE_SD_SDMMC_4BIT if SOC_SDMMC_HOST_SUPPORTED
@@ -77,69 +78,58 @@ menu "ESP32 Engine: storage"
         config ENG_STORAGE_SD_INTERNAL_PULLUPS
             bool "Enable internal pull-ups on the SDMMC lines"
             default y
-            depends on !ENG_STORAGE_SD_SPI
             help
                 External 10k pull-ups are recommended; the internal ones are
                 weak and only a fallback.
 
         config ENG_STORAGE_SD_GPIO_CLK
             int "SDMMC CLK GPIO"
-            range 0 48
+            range -1 48
             default 14
-            depends on !ENG_STORAGE_SD_SPI
 
         config ENG_STORAGE_SD_GPIO_CMD
             int "SDMMC CMD GPIO"
-            range 0 48
+            range -1 48
             default 15
-            depends on !ENG_STORAGE_SD_SPI
 
         config ENG_STORAGE_SD_GPIO_D0
             int "SDMMC D0 GPIO"
-            range 0 48
+            range -1 48
             default 2
-            depends on !ENG_STORAGE_SD_SPI
 
         config ENG_STORAGE_SD_GPIO_D1
             int "SDMMC D1 GPIO"
-            range 0 48
+            range -1 48
             default 4
-            depends on ENG_STORAGE_SD_SDMMC_4BIT
 
         config ENG_STORAGE_SD_GPIO_D2
             int "SDMMC D2 GPIO"
-            range 0 48
+            range -1 48
             default 5
-            depends on ENG_STORAGE_SD_SDMMC_4BIT
 
         config ENG_STORAGE_SD_GPIO_D3
             int "SDMMC D3 GPIO"
-            range 0 48
+            range -1 48
             default 6
-            depends on ENG_STORAGE_SD_SDMMC_4BIT
 
         config ENG_STORAGE_SD_GPIO_MISO
             int "SPI MISO GPIO"
-            range 0 48
+            range -1 48
             default 2
-            depends on ENG_STORAGE_SD_SPI
 
         config ENG_STORAGE_SD_GPIO_MOSI
             int "SPI MOSI GPIO"
-            range 0 48
+            range -1 48
             default 15
-            depends on ENG_STORAGE_SD_SPI
 
         config ENG_STORAGE_SD_GPIO_SCLK
             int "SPI CLK GPIO"
-            range 0 48
+            range -1 48
             default 14
-            depends on ENG_STORAGE_SD_SPI
 
         config ENG_STORAGE_SD_GPIO_CS
             int "SPI CS GPIO"
-            range 0 48
+            range -1 48
             default 6
-            depends on ENG_STORAGE_SD_SPI
     endif
 endmenu

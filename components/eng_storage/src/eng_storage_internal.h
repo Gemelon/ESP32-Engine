@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "eng_core.h"
 #include "eng_storage.h"
 #include "freertos/semphr.h"
 
@@ -25,6 +26,8 @@ void storage_set_usage(eng_storage_medium_t m, bool known, uint64_t total, uint6
 void storage_post(eng_storage_event_id_t id, eng_storage_medium_t m);
 
 /* SD card (eng_storage_sd.c). All run in the storage task unless noted. */
+esp_err_t storage_sd_register_settings(void); /* module init */
+void storage_sd_pins(eng_pins_t *pins);         /* maker mode check */
 esp_err_t storage_sd_init(void);
 void storage_sd_poll(void);
 void storage_sd_refresh_usage(void);

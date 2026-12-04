@@ -658,6 +658,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 static void on_timer(void *arg)
 {
     (void)arg;
+    if (!eng_hw_active()) {
+        return; /* maker mode not set up: no automatic update checks */
+    }
     const int64_t interval = check_interval_s();
     const int64_t now = esp_timer_get_time();
     if (interval == 0 || stable_since_us == 0 || now - stable_since_us < FIRST_CHECK_DELAY_S * 1000000LL) {

@@ -229,8 +229,13 @@ static void restart_timer(esp_timer_handle_t timer, uint32_t seconds)
 
 /* ---- Wi-Fi configuration --------------------------------------------- */
 
+/* In the maker mode without an active hardware configuration only the
+ * setup access point runs (no station, no time server), as on v2 devices. */
 static bool station_configured(void)
 {
+    if (!eng_hw_active()) {
+        return false;
+    }
     char ssid[33];
     eng_settings_get_str(MODULE, "ssid", ssid, sizeof(ssid));
     return ssid[0] != '\0';
@@ -333,6 +338,9 @@ static void sntp_setup(void)
 {
     char server[65];
     eng_settings_get_str(MODULE, "sntp", server, sizeof(server));
+    if (!eng_hw_active()) {
+        return;
+    }
     if (sntp_initialized) {
         esp_netif_sntp_deinit();
         sntp_initialized = false;

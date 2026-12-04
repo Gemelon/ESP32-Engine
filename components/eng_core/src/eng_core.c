@@ -84,6 +84,7 @@ const char *eng_module_state_name(eng_module_state_t state)
     case ENG_MODULE_INITIALIZED: return "initialized";
     case ENG_MODULE_RUNNING: return "running";
     case ENG_MODULE_STOPPED: return "stopped";
+    case ENG_MODULE_WAITING: return "waiting";
     }
     return "unknown";
 }
@@ -265,6 +266,8 @@ esp_err_t eng_start(void)
     }
     started = true;
 
+    ESP_LOGI(TAG, "ESP32 Engine %s%s%s%s", eng_version(), eng_version_git()[0] ? " (" : "", eng_version_git(),
+             eng_version_git()[0] ? ")" : "");
     esp_err_t err = init_nvs();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "NVS unavailable: %s", esp_err_to_name(err));
@@ -279,6 +282,11 @@ esp_err_t eng_start(void)
         return err;
     }
     err = eng_settings_register("system", system_settings, ENG_ARRAY_SIZE(system_settings));
+    if (err != ESP_OK) {
+        return err;
+    }
+    /* Before the modules' init: they read hardware settings there. */
+    err = eng_hw_init();
     if (err != ESP_OK) {
         return err;
     }
@@ -322,6 +330,11 @@ esp_err_t eng_start(void)
         }
         if (m->can_disable && !eng_settings_get_bool(m->name, "enabled")) {
             set_state(m, ENG_MODULE_DISABLED, ESP_OK);
+            continue;
+        }
+        if (m->hardware && !eng_hw_active()) {
+            set_state(m, ENG_MODULE_WAITING, ESP_OK);
+            ESP_LOGW(TAG, "Module '%s' waits for the hardware setup", m->name);
             continue;
         }
         if (!deps_in_state(m, ENG_MODULE_RUNNING, ENG_MODULE_RUNNING)) {

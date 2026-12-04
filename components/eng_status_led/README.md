@@ -32,7 +32,9 @@ LEDs and which LEDs show the engine states by default
 (`CONFIG_ENG_STATUS_LED_SYSTEM_PIXELS`, default: the first one).
 
 Settings ("Status LED"): brightness, "Light when everything is fine", and the
-`enabled` switch. Hidden settings `count` and `roles` hold the LED list;
+`enabled` switch. Hardware settings (maker mode, defaults from menuconfig):
+`type` (ws2812, sk6812, gpio), `gpio` (-1: no LED), `active_low`. In the
+maker mode the module waits for the hardware setup. Hidden settings `count` and `roles` hold the LED list;
 `eng_status_led_web` shows it in the same card: for every LED **System**,
 **Off** or a project function, plus buttons to add or remove LEDs (up to 16).
 

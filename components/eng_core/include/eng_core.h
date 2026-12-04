@@ -16,6 +16,8 @@
 #include "esp_event.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "eng_pins.h"
+#include "eng_version.h"
 #include "eng_setting_types.h"
 
 #ifdef __cplusplus
@@ -67,6 +69,8 @@ typedef enum {
     ENG_MODULE_INITIALIZED, /**< init done, waiting for start */
     ENG_MODULE_RUNNING,
     ENG_MODULE_STOPPED,
+    /** Uses GPIOs, but the hardware is not set up yet (maker mode). */
+    ENG_MODULE_WAITING,
 } eng_module_state_t;
 
 typedef struct eng_module {
@@ -88,6 +92,18 @@ typedef struct eng_module {
     bool can_disable;
     /** With can_disable: the `enabled` setting starts switched off. */
     bool off_by_default;
+    /**
+     * Uses GPIOs. In the maker mode the core does not start the module until
+     * the hardware is set up (state ENG_MODULE_WAITING). Modules that only
+     * partly use GPIOs leave this false and check eng_hw_active() themselves.
+     */
+    bool hardware;
+    /**
+     * Lists the GPIOs the module will use with the current settings, for the
+     * conflict check of the Hardware page. Optional: without it, every
+     * setting of the module flagged ENG_SETTING_F_GPIO counts (if not -1).
+     */
+    void (*pins)(eng_pins_t *pins);
 
     /* Managed by eng_core; leave zero. */
     struct eng_module *next_registered;
@@ -124,6 +140,44 @@ const char *eng_module_state_name(eng_module_state_t state);
  * of every registered module in dependency order. Call once from app_main.
  */
 esp_err_t eng_start(void);
+
+/* ------------------------------------------------------------------------ */
+/* Hardware (maker mode)                                                     */
+/* ------------------------------------------------------------------------ */
+
+typedef enum {
+    /** No maker mode in this firmware (CONFIG_ENG_MAKER_MODE off): board values. */
+    ENG_HW_FIXED,
+    /** Maker mode built in, the device is an original board: board values. */
+    ENG_HW_FACTORY,
+    /** Self-built device: the user sets the hardware on the Hardware page. */
+    ENG_HW_MAKER,
+} eng_hw_mode_t;
+
+eng_hw_mode_t eng_hw_mode(void);
+
+/**
+ * True when modules may use GPIOs: always outside the maker mode; in the
+ * maker mode once "Configuration active" was saved (from the next start).
+ */
+bool eng_hw_active(void);
+
+/** Maker mode: the saved "Configuration active" (takes effect after a restart). */
+bool eng_hw_active_saved(void);
+
+/**
+ * Maker mode: saves "Configuration active". Activating checks the GPIOs
+ * first and fails with ESP_ERR_INVALID_STATE when eng_hw_check() finds
+ * problems. ESP_ERR_NOT_SUPPORTED outside the maker mode.
+ */
+esp_err_t eng_hw_set_active(bool active);
+
+/**
+ * Collects the GPIOs of all modules that would run (with the saved settings)
+ * and checks them: required, valid, reserved (CONFIG_ENG_MAKER_MODE_RESERVED_GPIOS),
+ * used twice. Writes up to `max` problems, returns their number.
+ */
+size_t eng_hw_check(eng_pin_problem_t *out, size_t max);
 
 /* ------------------------------------------------------------------------ */
 /* Tasks                                                                     */
@@ -184,6 +238,15 @@ const eng_setting_def_t *eng_settings_find(const char *module, const char *key);
 /** True when the value differs from the default. */
 bool eng_settings_is_set(const char *module, const char *key);
 
+/**
+ * Title of a settings group that is not a module (e.g. "i2c" -> "I2C bus").
+ * Modules get their title from the module descriptor. `title` must outlive
+ * the program.
+ */
+esp_err_t eng_settings_set_group_title(const char *group, const char *title);
+/** Title of a settings group: module title, eng_settings_set_group_title(), or the name. */
+const char *eng_settings_group_title(const char *group);
+
 /* ------------------------------------------------------------------------ */
 /* Events                                                                    */
 /* ------------------------------------------------------------------------ */
@@ -227,6 +290,15 @@ bool eng_system_is_stable(void);
 /* ------------------------------------------------------------------------ */
 /* System                                                                    */
 /* ------------------------------------------------------------------------ */
+
+/** Engine version, e.g. "0.4.0" (ENG_VERSION). */
+const char *eng_version(void);
+/**
+ * Where the engine came from, read from Git when the project was configured:
+ * e.g. "v0.4.0", "v0.4.0-3-gabc1234" (3 commits later) or
+ * "v0.4.0-3-gabc1234-dirty" (uncommitted changes). "" without Git.
+ */
+const char *eng_version_git(void);
 
 /** Device name from the `system.name` setting. */
 esp_err_t eng_device_name(char *buf, size_t len);

@@ -12,6 +12,8 @@
 
 #if !CONFIG_ENG_STORAGE_SD
 
+esp_err_t storage_sd_register_settings(void) { return ESP_OK; }
+void storage_sd_pins(eng_pins_t *pins) { (void)pins; }
 esp_err_t storage_sd_init(void) { return ESP_OK; }
 void storage_sd_poll(void) {}
 void storage_sd_refresh_usage(void) {}
@@ -36,34 +38,149 @@ esp_err_t storage_sd_format(void) { return ESP_ERR_INVALID_STATE; }
 static const char *TAG = "eng_storage_sd";
 
 #define MOUNT CONFIG_ENG_STORAGE_SD_MOUNT
-#define CD_GPIO CONFIG_ENG_STORAGE_SD_GPIO_CD
+#define CD_GPIO cfg.cd
 #define CD_STABLE_SAMPLES 3          /* x 500 ms task period */
 #define RETRY_MIN_MS 1000
 #define RETRY_MAX_MS 30000
 #define STATUS_CHECK_MS 2000         /* without card detect: is the card still there? */
 #define UNMOUNT_LOCK_MS 3000
 
+/* ---- settings: bus and pins (hardware settings, sdkconfig values are the defaults) --- */
+
 #if CONFIG_ENG_STORAGE_SD_SPI
-#define BUS_NAME "SPI"
+#define DEFAULT_BUS "spi"
 #elif CONFIG_ENG_STORAGE_SD_SDMMC_1BIT
-#define BUS_NAME "1-bit SDMMC"
+#define DEFAULT_BUS "sdmmc1"
 #else
-#define BUS_NAME "4-bit SDMMC"
+#define DEFAULT_BUS "sdmmc4"
+#endif
+#if CONFIG_ENG_STORAGE_SD_CD_ACTIVE_HIGH
+#define DEFAULT_CD_HIGH true
+#else
+#define DEFAULT_CD_HIGH false
+#endif
+#if defined(CONFIG_ENG_STORAGE_SD_INTERNAL_PULLUPS) && CONFIG_ENG_STORAGE_SD_INTERNAL_PULLUPS
+#define DEFAULT_PULLUPS true
+#else
+#define DEFAULT_PULLUPS false
 #endif
 
-static sdmmc_card_t *card;
-#if CONFIG_ENG_STORAGE_SD_SPI
-static bool spi_bus_ready;
+static const char *const bus_options[] = {"none",
+#if SOC_SDMMC_HOST_SUPPORTED
+                                          "sdmmc4", "sdmmc1",
 #endif
+                                          "spi", NULL};
+
+static const eng_setting_def_t sd_settings[] = {
+    ENG_SETTING_ENUM("sd_bus", "SD card bus", "none: no SD card; sdmmc4/sdmmc1: 4-bit or 1-bit SDMMC; spi: SPI.",
+                     bus_options, DEFAULT_BUS, ENG_SETTING_F_HARDWARE),
+    ENG_SETTING_INT("sd_khz", "SD bus clock (kHz)", "Long wires or missing pull-ups may need a lower clock.",
+                    CONFIG_ENG_STORAGE_SD_FREQ_KHZ, 400, 40000, ENG_SETTING_F_HARDWARE),
+    ENG_SETTING_GPIO("sd_cd", "Card detect GPIO", "-1: no card-detect switch.", CONFIG_ENG_STORAGE_SD_GPIO_CD),
+    ENG_SETTING_BOOL("sd_cd_high", "Card detect is high with a card", "Off: low means \"card inserted\" (internal pull-up on).",
+                     DEFAULT_CD_HIGH, ENG_SETTING_F_HARDWARE),
+    ENG_SETTING_BOOL("sd_pullups", "Internal pull-ups on the SDMMC lines", "External 10 kOhm pull-ups are better.",
+                     DEFAULT_PULLUPS, ENG_SETTING_F_HARDWARE),
+    ENG_SETTING_GPIO("sd_clk", "SDMMC CLK GPIO", NULL, CONFIG_ENG_STORAGE_SD_GPIO_CLK),
+    ENG_SETTING_GPIO("sd_cmd", "SDMMC CMD GPIO", NULL, CONFIG_ENG_STORAGE_SD_GPIO_CMD),
+    ENG_SETTING_GPIO("sd_d0", "SDMMC D0 GPIO", NULL, CONFIG_ENG_STORAGE_SD_GPIO_D0),
+    ENG_SETTING_GPIO("sd_d1", "SDMMC D1 GPIO", "4-bit only.", CONFIG_ENG_STORAGE_SD_GPIO_D1),
+    ENG_SETTING_GPIO("sd_d2", "SDMMC D2 GPIO", "4-bit only.", CONFIG_ENG_STORAGE_SD_GPIO_D2),
+    ENG_SETTING_GPIO("sd_d3", "SDMMC D3 GPIO", "4-bit only.", CONFIG_ENG_STORAGE_SD_GPIO_D3),
+    ENG_SETTING_GPIO("sd_miso", "SPI MISO GPIO", NULL, CONFIG_ENG_STORAGE_SD_GPIO_MISO),
+    ENG_SETTING_GPIO("sd_mosi", "SPI MOSI GPIO", NULL, CONFIG_ENG_STORAGE_SD_GPIO_MOSI),
+    ENG_SETTING_GPIO("sd_sclk", "SPI CLK GPIO", NULL, CONFIG_ENG_STORAGE_SD_GPIO_SCLK),
+    ENG_SETTING_GPIO("sd_cs", "SPI CS GPIO", NULL, CONFIG_ENG_STORAGE_SD_GPIO_CS),
+};
+
+typedef enum { BUS_NONE, BUS_SDMMC4, BUS_SDMMC1, BUS_SPI } sd_bus_t;
+
+static struct {
+    sd_bus_t bus;
+    int khz, cd, clk, cmd, d0, d1, d2, d3, miso, mosi, sclk, cs;
+    bool cd_high, pullups;
+} cfg = {.cd = -1};
+
+static int pin(const char *key)
+{
+    return eng_settings_get_int(ENG_STORAGE_MODULE, key);
+}
+
+static sd_bus_t read_bus(void)
+{
+    char text[8];
+    eng_settings_get_str(ENG_STORAGE_MODULE, "sd_bus", text, sizeof(text));
+    return strcmp(text, "spi") == 0      ? BUS_SPI
+           : strcmp(text, "sdmmc4") == 0 ? BUS_SDMMC4
+           : strcmp(text, "sdmmc1") == 0 ? BUS_SDMMC1
+                                         : BUS_NONE;
+}
+
+static void read_config(void)
+{
+    cfg.bus = read_bus();
+    cfg.khz = pin("sd_khz");
+    cfg.cd = pin("sd_cd");
+    cfg.cd_high = eng_settings_get_bool(ENG_STORAGE_MODULE, "sd_cd_high");
+    cfg.pullups = eng_settings_get_bool(ENG_STORAGE_MODULE, "sd_pullups");
+    cfg.clk = pin("sd_clk");
+    cfg.cmd = pin("sd_cmd");
+    cfg.d0 = pin("sd_d0");
+    cfg.d1 = pin("sd_d1");
+    cfg.d2 = pin("sd_d2");
+    cfg.d3 = pin("sd_d3");
+    cfg.miso = pin("sd_miso");
+    cfg.mosi = pin("sd_mosi");
+    cfg.sclk = pin("sd_sclk");
+    cfg.cs = pin("sd_cs");
+}
+
+esp_err_t storage_sd_register_settings(void)
+{
+    return eng_settings_register(ENG_STORAGE_MODULE, sd_settings, ENG_ARRAY_SIZE(sd_settings));
+}
+
+void storage_sd_pins(eng_pins_t *pins)
+{
+    const sd_bus_t bus = read_bus();
+    if (bus == BUS_NONE) {
+        return;
+    }
+    eng_pins_add(pins, pin("sd_cd"), "Card detect GPIO", false);
+    if (bus == BUS_SPI) {
+        eng_pins_add(pins, pin("sd_miso"), "SPI MISO GPIO", true);
+        eng_pins_add(pins, pin("sd_mosi"), "SPI MOSI GPIO", true);
+        eng_pins_add(pins, pin("sd_sclk"), "SPI CLK GPIO", true);
+        eng_pins_add(pins, pin("sd_cs"), "SPI CS GPIO", true);
+        return;
+    }
+    eng_pins_add(pins, pin("sd_clk"), "SDMMC CLK GPIO", true);
+    eng_pins_add(pins, pin("sd_cmd"), "SDMMC CMD GPIO", true);
+    eng_pins_add(pins, pin("sd_d0"), "SDMMC D0 GPIO", true);
+    if (bus == BUS_SDMMC4) {
+        eng_pins_add(pins, pin("sd_d1"), "SDMMC D1 GPIO", true);
+        eng_pins_add(pins, pin("sd_d2"), "SDMMC D2 GPIO", true);
+        eng_pins_add(pins, pin("sd_d3"), "SDMMC D3 GPIO", true);
+    }
+}
+
+static const char *bus_name(void)
+{
+    return cfg.bus == BUS_SPI ? "SPI" : cfg.bus == BUS_SDMMC1 ? "1-bit SDMMC" : "4-bit SDMMC";
+}
+
+/* ---- state ------------------------------------------------------------------------ */
+
+static bool sd_enabled; /* bus set and hardware active */
+static sdmmc_card_t *card;
+static bool spi_bus_ready;
 static bool cleanup_failed;
 static volatile bool io_error;
 static esp_err_t (*card_transaction)(int slot, sdmmc_command_t *command);
 
 static bool cd_present = true;
-#if CD_GPIO >= 0
 static bool cd_candidate;
 static int cd_samples;
-#endif
 
 static uint32_t retry_ms;
 static TickType_t retry_from;
@@ -99,13 +216,11 @@ static esp_err_t monitored_transaction(int slot, sdmmc_command_t *command)
 
 static bool read_card_detect(void)
 {
-#if CD_GPIO >= 0
+    if (CD_GPIO < 0) {
+        return true;
+    }
     const int level = gpio_get_level(CD_GPIO);
-#if CONFIG_ENG_STORAGE_SD_CD_ACTIVE_HIGH
-    const bool detected = level == 1;
-#else
-    const bool detected = level == 0;
-#endif
+    const bool detected = cfg.cd_high ? level == 1 : level == 0;
     if (detected == cd_present) {
         cd_samples = 0;
     } else if (detected != cd_candidate || cd_samples == 0) {
@@ -117,9 +232,6 @@ static bool read_card_detect(void)
         ESP_LOGI(TAG, "Card %s", cd_present ? "inserted" : "removed");
     }
     return cd_present;
-#else
-    return true;
-#endif
 }
 
 static void schedule_retry(void)
@@ -138,11 +250,9 @@ static bool retry_due(void)
 
 static void free_spi_bus(void)
 {
-#if CONFIG_ENG_STORAGE_SD_SPI
     if (spi_bus_ready && spi_bus_free(SDSPI_DEFAULT_HOST) == ESP_OK) {
         spi_bus_ready = false;
     }
-#endif
 }
 
 /* ---- mount / unmount ------------------------------------------------------- */
@@ -157,59 +267,59 @@ static esp_err_t do_mount(bool format_if_failed)
     };
     sdmmc_card_t *new_card = NULL;
     esp_err_t err;
-#if CONFIG_ENG_STORAGE_SD_SPI
-    sdmmc_host_t host = SDSPI_HOST_DEFAULT();
-    host.max_freq_khz = CONFIG_ENG_STORAGE_SD_FREQ_KHZ;
-    card_transaction = host.do_transaction;
-    host.do_transaction = monitored_transaction;
-    if (!spi_bus_ready) {
-        const spi_bus_config_t bus = {
-            .mosi_io_num = CONFIG_ENG_STORAGE_SD_GPIO_MOSI,
-            .miso_io_num = CONFIG_ENG_STORAGE_SD_GPIO_MISO,
-            .sclk_io_num = CONFIG_ENG_STORAGE_SD_GPIO_SCLK,
-            .quadwp_io_num = -1,
-            .quadhd_io_num = -1,
-            .max_transfer_sz = 4096,
-        };
-        err = spi_bus_initialize(host.slot, &bus, SDSPI_DEFAULT_DMA);
-        if (err != ESP_OK) {
-            return err;
+    if (cfg.bus == BUS_SPI) {
+        sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+        host.max_freq_khz = cfg.khz;
+        card_transaction = host.do_transaction;
+        host.do_transaction = monitored_transaction;
+        if (!spi_bus_ready) {
+            const spi_bus_config_t bus = {
+                .mosi_io_num = cfg.mosi,
+                .miso_io_num = cfg.miso,
+                .sclk_io_num = cfg.sclk,
+                .quadwp_io_num = -1,
+                .quadhd_io_num = -1,
+                .max_transfer_sz = 4096,
+            };
+            err = spi_bus_initialize(host.slot, &bus, SDSPI_DEFAULT_DMA);
+            if (err != ESP_OK) {
+                return err;
+            }
+            spi_bus_ready = true;
         }
-        spi_bus_ready = true;
-    }
-    sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
-    slot.gpio_cs = CONFIG_ENG_STORAGE_SD_GPIO_CS;
-    slot.host_id = host.slot;
-    err = esp_vfs_fat_sdspi_mount(MOUNT, &host, &slot, &config, &new_card);
-    if (err != ESP_OK) {
-        free_spi_bus();
-    }
-#else
-    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
-    host.max_freq_khz = CONFIG_ENG_STORAGE_SD_FREQ_KHZ;
-    card_transaction = host.do_transaction;
-    host.do_transaction = monitored_transaction;
-    sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
-#if CONFIG_ENG_STORAGE_SD_SDMMC_1BIT
-    slot.width = 1;
-#else
-    slot.width = 4;
-#endif
+        sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
+        slot.gpio_cs = cfg.cs;
+        slot.host_id = host.slot;
+        err = esp_vfs_fat_sdspi_mount(MOUNT, &host, &slot, &config, &new_card);
+        if (err != ESP_OK) {
+            free_spi_bus();
+        }
+    } else {
+#if SOC_SDMMC_HOST_SUPPORTED
+        sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+        host.max_freq_khz = cfg.khz;
+        card_transaction = host.do_transaction;
+        host.do_transaction = monitored_transaction;
+        sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+        slot.width = cfg.bus == BUS_SDMMC1 ? 1 : 4;
 #if SOC_SDMMC_USE_GPIO_MATRIX
-    slot.clk = CONFIG_ENG_STORAGE_SD_GPIO_CLK;
-    slot.cmd = CONFIG_ENG_STORAGE_SD_GPIO_CMD;
-    slot.d0 = CONFIG_ENG_STORAGE_SD_GPIO_D0;
-#if !CONFIG_ENG_STORAGE_SD_SDMMC_1BIT
-    slot.d1 = CONFIG_ENG_STORAGE_SD_GPIO_D1;
-    slot.d2 = CONFIG_ENG_STORAGE_SD_GPIO_D2;
-    slot.d3 = CONFIG_ENG_STORAGE_SD_GPIO_D3;
+        slot.clk = cfg.clk;
+        slot.cmd = cfg.cmd;
+        slot.d0 = cfg.d0;
+        if (cfg.bus == BUS_SDMMC4) {
+            slot.d1 = cfg.d1;
+            slot.d2 = cfg.d2;
+            slot.d3 = cfg.d3;
+        }
 #endif
+        if (cfg.pullups) {
+            slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+        }
+        err = esp_vfs_fat_sdmmc_mount(MOUNT, &host, &slot, &config, &new_card);
+#else
+        err = ESP_ERR_NOT_SUPPORTED;
 #endif
-#if CONFIG_ENG_STORAGE_SD_INTERNAL_PULLUPS
-    slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
-#endif
-    err = esp_vfs_fat_sdmmc_mount(MOUNT, &host, &slot, &config, &new_card);
-#endif
+    }
     if (err == ESP_OK) {
         card = new_card;
     }
@@ -245,7 +355,7 @@ static void after_mount(void)
     storage_set_state(ENG_STORAGE_SD, true, true, true, false, "Ready.");
     storage_sd_refresh_usage();
     const uint64_t size = (uint64_t)card->csd.capacity * card->csd.sector_size;
-    ESP_LOGI(TAG, "SD card mounted at %s over %s, %lu MiB", MOUNT, BUS_NAME,
+    ESP_LOGI(TAG, "SD card mounted at %s over %s, %lu MiB", MOUNT, bus_name(),
              (unsigned long)(size / (1024 * 1024)));
     storage_post(ENG_STORAGE_EVENT_MOUNTED, ENG_STORAGE_SD);
 }
@@ -291,29 +401,31 @@ static void try_mount(void)
 
 esp_err_t storage_sd_init(void)
 {
-#if CD_GPIO >= 0
-    const gpio_config_t cd = {
-        .pin_bit_mask = 1ULL << CD_GPIO,
-        .mode = GPIO_MODE_INPUT,
-#if CONFIG_ENG_STORAGE_SD_CD_ACTIVE_HIGH
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-#else
-        .pull_up_en = GPIO_PULLUP_ENABLE,
-#endif
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-    esp_err_t err = gpio_config(&cd);
-    if (err != ESP_OK) {
-        return err;
+    read_config();
+    if (!eng_hw_active()) {
+        storage_set_state(ENG_STORAGE_SD, false, false, false, false, "SD card not set up (maker mode).");
+        return ESP_OK;
     }
-    /* Start from the current level instead of waiting for debouncing. */
-#if CONFIG_ENG_STORAGE_SD_CD_ACTIVE_HIGH
-    cd_present = gpio_get_level(CD_GPIO) == 1;
-#else
-    cd_present = gpio_get_level(CD_GPIO) == 0;
-#endif
-#endif
+    if (cfg.bus == BUS_NONE) {
+        storage_set_state(ENG_STORAGE_SD, false, false, false, false, "No SD card configured.");
+        return ESP_OK;
+    }
+    if (CD_GPIO >= 0) {
+        const gpio_config_t cd = {
+            .pin_bit_mask = 1ULL << CD_GPIO,
+            .mode = GPIO_MODE_INPUT,
+            .pull_up_en = cfg.cd_high ? GPIO_PULLUP_DISABLE : GPIO_PULLUP_ENABLE,
+            .pull_down_en = GPIO_PULLDOWN_DISABLE,
+            .intr_type = GPIO_INTR_DISABLE,
+        };
+        esp_err_t err = gpio_config(&cd);
+        if (err != ESP_OK) {
+            return err;
+        }
+        /* Start from the current level instead of waiting for debouncing. */
+        cd_present = cfg.cd_high ? gpio_get_level(CD_GPIO) == 1 : gpio_get_level(CD_GPIO) == 0;
+    }
+    sd_enabled = true;
     storage_set_state(ENG_STORAGE_SD, true, cd_present, false, false,
                       cd_present ? "Waiting for the SD card." : "No SD card inserted.");
     return ESP_OK;
@@ -321,7 +433,7 @@ esp_err_t storage_sd_init(void)
 
 void storage_sd_poll(void)
 {
-    if (cleanup_failed) {
+    if (!sd_enabled || cleanup_failed) {
         return;
     }
     const bool present = read_card_detect();
@@ -389,7 +501,7 @@ void storage_sd_refresh_usage(void)
 
 esp_err_t storage_sd_format(void)
 {
-    if (cleanup_failed) {
+    if (!sd_enabled || cleanup_failed) {
         return ESP_ERR_INVALID_STATE;
     }
     xSemaphoreTakeRecursive(lock(), portMAX_DELAY);

@@ -5,6 +5,33 @@
 
 ## Unreleased
 
+## v0.4.0 - 2026-12-01
+
+- Engine version: `ENG_VERSION` (`eng_version.h`), `eng_version()`,
+  `eng_version_git()` (Git origin when the project was configured, e.g.
+  `v0.4.0-3-gabc1234-dirty`). Shown in the start log and in the overview
+  ("ESP32 Engine").
+- Maker mode (`CONFIG_ENG_MAKER_MODE`, off by default) for firmware that also
+  runs on self-built devices. On the first start `CONFIG_ENG_MAKER_MODE_GPIO`
+  (default 47) is read without driving it: high = original board (board
+  values), otherwise maker mode. In the maker mode no module uses a GPIO until
+  the user has entered the hardware on **Administration → Hardware** and saved
+  "Configuration active"; only the setup access point and the web interface
+  run. Activating checks required, invalid, reserved and doubly used GPIOs.
+- `eng_core`: setting flags `ENG_SETTING_F_HARDWARE` and `ENG_SETTING_F_GPIO`
+  (`ENG_SETTING_GPIO()`), module fields `hardware` and `pins`, module state
+  `WAITING`, `eng_hw_*()`, `eng_pins_*()`, `eng_settings_set_group_title()`.
+  Hardware settings keep their defaults outside the maker mode.
+- Pins and hardware options are now settings (sdkconfig values are the
+  defaults): SD card bus, clock, card detect and pins (`eng_storage`), LED
+  type, GPIO and polarity (`eng_status_led`), I2C pins and pull-ups
+  (`eng_i2c`, group `i2c`), "RTC chip fitted" (`eng_rtc`). Both LED drivers
+  and all SD buses are built in and chosen at run time.
+- Migration: modules written in C++ that list every field of `eng_module_t`
+  add `.hardware = false, .pins = nullptr`. The SD pin options in Kconfig no
+  longer depend on the bus. `eng_i2c` now requires `eng_core`; a module that
+  uses it calls `eng_i2c_register_settings()` in its init.
+
 ## v0.3.0 - 2026-12-01
 
 - `eng_web`: header extensions (`ENG_WEB_PLACEMENT_HEADER`) in the top bar,

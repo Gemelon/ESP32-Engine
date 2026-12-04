@@ -71,6 +71,12 @@ time.
 Partition label and mount points, formatting, SD bus, clock, pins, card
 detect and polarity, internal pull-ups.
 
+SD bus, clock, pins, card detect and pull-ups are the defaults of hardware
+settings (`storage.sd_bus` with "none", `sd_khz`, `sd_cd`, `sd_cd_high`,
+`sd_pullups`, `sd_clk` ... `sd_cs`), changeable in the maker mode. In the
+maker mode without an active configuration the SD card is not touched; the
+internal memory works as usual.
+
 For long file names on the SD card add to `sdkconfig.defaults`:
 
 ```text
