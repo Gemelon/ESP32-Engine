@@ -42,6 +42,23 @@ static const char *MODULE = "ota";
 #define RETRY_AFTER_S (60 * 60)          /* after a failed automatic check */
 #define FIRST_CHECK_DELAY_S 30           /* after the system became stable */
 
+/* Update generation of this firmware: ENG_OTA_GENERATION in the project's
+ * CMakeLists.txt (see README). It is stored in the image, right after
+ * esp_app_desc_t, so an update can be checked before it is written. */
+#ifndef ENG_OTA_GENERATION
+#define ENG_OTA_GENERATION 1
+#endif
+_Static_assert(ENG_OTA_GENERATION >= 1 && ENG_OTA_GENERATION <= ENG_OTA_GENERATION_MAX,
+               "ENG_OTA_GENERATION must be 1..65535");
+
+_Static_assert(sizeof(eng_ota_image_info_t) == 16, "image information layout");
+
+__attribute__((used, section(".rodata_custom_desc"))) const eng_ota_image_info_t eng_ota_image_info = {
+    .magic = ENG_OTA_IMAGE_INFO_MAGIC,
+    .generation = ENG_OTA_GENERATION,
+    .info_version = 1,
+};
+
 /* ---- state ------------------------------------------------------------------ */
 
 static SemaphoreHandle_t lock;
@@ -55,9 +72,10 @@ static eng_ota_guard_t guard;
 static eng_ota_health_check_t health_check;
 static esp_timer_handle_t timer;
 
-/* Image header, first segment header and app description: enough to reject a
- * wrong file after the first few hundred bytes. */
-#define HEAD_LEN (sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t))
+/* Image header, first segment header, app description and update information:
+ * enough to reject a wrong file after the first few hundred bytes. */
+#define DESC_OFFSET (sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t))
+#define HEAD_LEN (DESC_OFFSET + sizeof(esp_app_desc_t) + sizeof(eng_ota_image_info_t))
 
 typedef struct {
     bool active;
@@ -225,24 +243,14 @@ static void http_close(esp_http_client_handle_t client)
 
 /* ---- check ------------------------------------------------------------------ */
 
-static void do_check(void)
+/* Downloads and checks one update file. Returns NULL or an English error. */
+static const char *fetch_manifest(const char *url, eng_ota_candidate_t *out)
 {
-    char url[ENG_OTA_URL_MAX];
-    manifest_url(url, sizeof(url));
-    if (url[0] == '\0') {
-        fail(ENG_TEXT("No update server set."));
-        return;
-    }
-    if (strncmp(url, "https://", 8) == 0 && !clock_valid()) {
-        fail(ENG_TEXT("Waiting for the clock (needed for HTTPS)."));
-        return;
-    }
     const char *error = NULL;
     int64_t length = 0;
     esp_http_client_handle_t client = http_open(url, &length, &error);
     if (client == NULL) {
-        fail(error);
-        return;
+        return error;
     }
     char *body = malloc(ENG_OTA_MANIFEST_MAX + 1);
     int total = 0;
@@ -255,31 +263,71 @@ static void do_check(void)
     }
     const bool complete = body != NULL && esp_http_client_is_complete_data_received(client);
     http_close(client);
-
+    if (body == NULL) {
+        return ENG_TEXT("Out of memory.");
+    }
     const esp_app_desc_t *app = esp_app_get_description();
-    eng_ota_candidate_t c;
     const bool valid = complete && total <= ENG_OTA_MANIFEST_MAX &&
                        eng_ota_manifest_parse(body, (size_t)total, url, ALLOW_HTTP, app->project_name,
-                                              CONFIG_IDF_TARGET, (uint32_t)eng_ota_slot_size(), &c);
+                                              CONFIG_IDF_TARGET, (uint32_t)eng_ota_slot_size(), out);
     free(body);
-    if (!valid) {
-        fail(body == NULL ? ENG_TEXT("Out of memory.") : ENG_TEXT("Invalid update information on the server."));
+    return valid ? NULL : ENG_TEXT("Invalid update information on the server.");
+}
+
+static void do_check(void)
+{
+    char url[ENG_OTA_URL_MAX];
+    manifest_url(url, sizeof(url));
+    if (url[0] == '\0') {
+        fail(ENG_TEXT("No update server set."));
         return;
     }
-    const bool newer = eng_ota_version_newer(c.version, app->version);
+    if (strncmp(url, "https://", 8) == 0 && !clock_valid()) {
+        fail(ENG_TEXT("Waiting for the clock (needed for HTTPS)."));
+        return;
+    }
+    eng_ota_candidate_t latest;
+    const char *error = fetch_manifest(url, &latest);
+    if (error != NULL) {
+        fail(error);
+        return;
+    }
+    const char *running = esp_app_get_description()->version;
+    /* A later generation is only announced: it needs a complete installation. */
+    const bool usb = latest.generation > ENG_OTA_GENERATION && eng_ota_version_newer(latest.version, running);
+    eng_ota_candidate_t c = latest;
+    bool same_generation = latest.generation == ENG_OTA_GENERATION;
+    if (!same_generation) {
+        /* The last firmware of this generation, if the server still offers one. */
+        char gen_url[ENG_OTA_URL_MAX];
+        if (eng_ota_generation_url(url, ENG_OTA_GENERATION, gen_url, sizeof(gen_url)) &&
+            fetch_manifest(gen_url, &c) == NULL && c.generation == ENG_OTA_GENERATION) {
+            same_generation = true;
+        } else {
+            ESP_LOGI(TAG, "No update file for generation %u", (unsigned)ENG_OTA_GENERATION);
+        }
+    }
+    const bool newer = same_generation && eng_ota_version_newer(c.version, running);
     take();
     last_check_us = esp_timer_get_time();
     st.available = newer;
     candidate = c;
-    snprintf(st.latest_version, sizeof(st.latest_version), "%s", c.version);
-    snprintf(st.notes, sizeof(st.notes), "%s", c.notes);
-    st.latest_size = c.size;
+    snprintf(st.latest_version, sizeof(st.latest_version), "%s", same_generation ? c.version : "");
+    snprintf(st.notes, sizeof(st.notes), "%s", newer ? c.notes : (usb ? latest.notes : ""));
+    st.latest_size = same_generation ? c.size : 0;
+    st.usb_only = usb;
+    snprintf(st.usb_version, sizeof(st.usb_version), "%s", usb ? latest.version : "");
+    snprintf(st.install_url, sizeof(st.install_url), "%s", usb ? latest.install_url : "");
     st.phase = ENG_OTA_IDLE;
     snprintf(st.message, sizeof(st.message), "%s",
-             newer ? ENG_TEXT("A newer firmware is available.") : ENG_TEXT("This firmware is up to date."));
+             newer ? ENG_TEXT("A newer firmware is available.")
+             : usb ? ENG_TEXT("A newer firmware is available. It can only be installed over USB.")
+                   : ENG_TEXT("This firmware is up to date."));
     give();
     post_phase(ENG_OTA_IDLE);
-    ESP_LOGI(TAG, "Server has version %s, running %s%s", c.version, app->version, newer ? ": update available" : "");
+    ESP_LOGI(TAG, "Server has version %s (generation %u), running %s (generation %u)%s%s", latest.version,
+             (unsigned)latest.generation, running, (unsigned)ENG_OTA_GENERATION,
+             newer ? ": update available" : "", usb ? ": complete installation over USB needed" : "");
 }
 
 /* ---- writing ------------------------------------------------------------------ */
@@ -287,8 +335,9 @@ static void do_check(void)
 static const char *check_head(const uint8_t *head)
 {
     const esp_image_header_t *image = (const esp_image_header_t *)head;
-    const esp_app_desc_t *desc =
-        (const esp_app_desc_t *)(head + sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t));
+    const esp_app_desc_t *desc = (const esp_app_desc_t *)(head + DESC_OFFSET);
+    eng_ota_image_info_t info;
+    memcpy(&info, head + DESC_OFFSET + sizeof(esp_app_desc_t), sizeof(info));
     if (image->magic != ESP_IMAGE_HEADER_MAGIC || desc->magic_word != ESP_APP_DESC_MAGIC_WORD) {
         return ENG_TEXT("This is not a firmware file.");
     }
@@ -301,6 +350,12 @@ static const char *check_head(const uint8_t *head)
     }
     if (memcmp(desc->app_elf_sha256, running->app_elf_sha256, sizeof(desc->app_elf_sha256)) == 0) {
         return ENG_TEXT("This firmware is already installed.");
+    }
+    const uint32_t generation = eng_ota_image_generation(&info);
+    if (generation != ENG_OTA_GENERATION) {
+        ESP_LOGW(TAG, "Image has update generation %u, this firmware %u", (unsigned)generation,
+                 (unsigned)ENG_OTA_GENERATION);
+        return ENG_TEXT("This firmware cannot be installed by update. Install it completely over USB.");
     }
     return NULL;
 }
@@ -578,6 +633,12 @@ void eng_ota_get_status(eng_ota_status_t *out)
     out->configured = url[0] != '\0';
     out->last_check_age_s = last_check_us ? (int32_t)((esp_timer_get_time() - last_check_us) / 1000000) : -1;
     give();
+    out->generation = ENG_OTA_GENERATION;
+}
+
+uint32_t eng_ota_generation(void)
+{
+    return ENG_OTA_GENERATION;
 }
 
 void eng_ota_set_guard(eng_ota_guard_t g)
@@ -644,6 +705,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             st.available = false;
             st.latest_version[0] = '\0';
             st.notes[0] = '\0';
+            st.usb_only = false;
+            st.usb_version[0] = '\0';
+            st.install_url[0] = '\0';
             last_check_us = 0;
             last_attempt_us = 0;
             if (st.phase == ENG_OTA_FAILED) {
@@ -739,11 +803,15 @@ static void ota_describe(eng_status_t *s)
     eng_ota_get_status(&o);
     const esp_partition_t *running = esp_ota_get_running_partition();
     eng_status_add(s, "Firmware", "%s", esp_app_get_description()->version);
+    eng_status_add(s, "Update generation", "%u", (unsigned)ENG_OTA_GENERATION);
     eng_status_add(s, "App slot", "%s", running ? running->label : "?");
     eng_status_add(s, "Rollback protection", "%s", o.rollback ? "on" : "off");
     eng_status_add(s, "Update server", "%s", o.configured ? "set" : "not set");
     if (o.available) {
         eng_status_add(s, "Update available", "%s", o.latest_version);
+    }
+    if (o.usb_only) {
+        eng_status_add(s, "Installation over USB available", "%s", o.usb_version);
     }
 }
 

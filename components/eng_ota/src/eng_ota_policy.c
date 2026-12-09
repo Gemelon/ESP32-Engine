@@ -207,6 +207,21 @@ bool eng_ota_manifest_parse(const char *body, size_t len, const char *manifest_u
         ok = isfinite(s) && s >= 1 && s <= (double)max_size && floor(s) == s;
     }
     eng_ota_candidate_t c = {0};
+    c.generation = 1;
+    const cJSON *generation = ok ? cJSON_GetObjectItemCaseSensitive(root, "generation") : NULL;
+    if (ok && generation != NULL) {
+        const double g = cJSON_IsNumber(generation) ? generation->valuedouble : 0;
+        ok = isfinite(g) && g >= 1 && g <= ENG_OTA_GENERATION_MAX && floor(g) == g;
+        c.generation = ok ? (uint32_t)g : 1;
+    }
+    const cJSON *install = ok ? cJSON_GetObjectItemCaseSensitive(root, "install_url") : NULL;
+    if (ok && install != NULL) {
+        ok = cJSON_IsString(install) &&
+             (install->valuestring[0] == '\0' || eng_ota_url_valid(install->valuestring, allow_http));
+        if (ok) {
+            snprintf(c.install_url, sizeof(c.install_url), "%s", install->valuestring);
+        }
+    }
     if (ok) {
         ok = eng_ota_image_url(manifest_url, u, allow_http, c.url, sizeof(c.url));
     }
@@ -223,4 +238,28 @@ bool eng_ota_manifest_parse(const char *body, size_t len, const char *manifest_u
     }
     cJSON_Delete(root);
     return ok;
+}
+
+uint32_t eng_ota_image_generation(const eng_ota_image_info_t *info)
+{
+    if (info == NULL || info->magic != ENG_OTA_IMAGE_INFO_MAGIC || info->generation == 0) {
+        return 1;
+    }
+    return info->generation;
+}
+
+bool eng_ota_generation_url(const char *manifest_url, uint32_t generation, char *out, size_t out_len)
+{
+    if (manifest_url == NULL || generation < 1 || generation > ENG_OTA_GENERATION_MAX) {
+        return false;
+    }
+    const char *query = strchr(manifest_url, '?');
+    const size_t path_len = query ? (size_t)(query - manifest_url) : strlen(manifest_url);
+    if (path_len < 6 || strncmp(manifest_url + path_len - 5, ".json", 5) != 0 ||
+        manifest_url[path_len - 6] == '/') {
+        return false;
+    }
+    const int n = snprintf(out, out_len, "%.*s-g%u.json%s", (int)(path_len - 5), manifest_url,
+                           (unsigned)generation, query ? query : "");
+    return n > 0 && (size_t)n < out_len;
 }

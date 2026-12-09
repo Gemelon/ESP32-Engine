@@ -54,6 +54,7 @@ Engine.onPage('update', (root) => {
       ['App slot', d.slot],
       ['Largest firmware', kib(d.slotSize)],
       ['Rollback protection', d.rollback ? t('on') : t('off')],
+      ['Update generation', String(d.generation || 1)],
     ].flatMap(([label, value]) => [el('dt', { text: t(label) }), el('dd', { text: value })]));
 
     const banner = q('.ota-banner');
@@ -82,6 +83,19 @@ Engine.onPage('update', (root) => {
     if (d.available) {
       q('.ota-latest-title').textContent = t('Version {version} is available ({size}).', { version: d.latest, size: kib(d.size) });
       q('.ota-notes').textContent = d.notes;
+    }
+
+    /* A later generation: only announced, installed completely over USB. */
+    q('.ota-usb').hidden = !d.usbOnly;
+    if (d.usbOnly) {
+      q('.ota-usb-title').textContent = t('Version {version} is available for a complete installation over USB.', { version: d.usbVersion });
+      const notes = d.available ? '' : d.notes;
+      q('.ota-usb-notes').hidden = !notes;
+      q('.ota-usb-notes').textContent = notes;
+      const link = /^https:\/\//.test(d.installUrl || '') ? d.installUrl : '';
+      q('.ota-usb-row').hidden = !link;
+      if (link) q('.ota-usb-link').href = link;
+      else q('.ota-usb-link').removeAttribute('href');
     }
 
     q('.ota-upload-card').hidden = !d.upload;

@@ -15,6 +15,12 @@ has a `PROJECT_VER` without a GitHub release, it
 So every release matches exactly one update. Pushes without a new version
 only build.
 
+Before publishing, the build fetches `<project>.json` of the latest release
+and checks the update generation (see
+[`eng_ota`](../../components/eng_ota/README.md#update-generations)): a changed
+partition table or bootloader setting without a new `ENG_OTA_GENERATION`
+fails the build, also in pull requests.
+
 ## Setup in a project
 
 1. The engine is a submodule in `external/esp32-engine`.

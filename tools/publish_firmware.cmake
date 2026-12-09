@@ -17,7 +17,8 @@
 #     cmake -DBUILD_DIR=build -DACTION=list -P ...
 #
 # Options: -DNOTES="text", -DCONFIG=<file> (default: ota_publish.cmake in the
-# project folder). Server settings come from that file; environment variables
+# project folder), -DPREVIOUS_MANIFEST=<file> (update file of the last
+# release, for the generation check; GitHub Actions passes it). Server settings come from that file; environment variables
 # OTA_SFTP_HOST, OTA_SFTP_USER, OTA_SFTP_PORT, OTA_SFTP_DIR, OTA_SFTP_KEY and
 # OTA_PUBLIC_URL override it (for CI secrets).
 #
@@ -26,6 +27,13 @@
 # A published version is never replaced with different content: raise
 # PROJECT_VER for every upload. The .json file is written last, so devices
 # never see it before its firmware.
+#
+# Update generations (eng_ota README): the update file also carries the
+# generation stored in the image, the installer page (ENG_OTA_INSTALL_URL)
+# and a "layout" fingerprint of partition table and bootloader settings.
+# A copy <project>-g<generation>.json stays on the server, so devices of an
+# older generation still find the last firmware of their own generation.
+# Publishing stops when the layout changed but the generation did not.
 
 cmake_minimum_required(VERSION 3.22)
 
@@ -81,12 +89,92 @@ if(NOT CHANNEL MATCHES "^(test|release)$")
     message(FATAL_ERROR "CHANNEL must be test or release.")
 endif()
 
+# ---- update generation and layout ------------------------------------------------------
+
+# Generation: from the image (block of eng_ota right after esp_app_desc_t at
+# offset 0x20; images without it have generation 1).
+file(READ "${source}" info OFFSET 288 LIMIT 16 HEX)
+set(generation 1)
+if(info MATCHES "^454e474f(..)(..)")
+    math(EXPR generation "0x${CMAKE_MATCH_2}${CMAKE_MATCH_1}")
+endif()
+set(install_url "")
+if(EXISTS "${BUILD_DIR}/eng_ota_publish.cmake")
+    include("${BUILD_DIR}/eng_ota_publish.cmake")
+    set(install_url "${ENG_OTA_INSTALL_URL}")
+    if(NOT ENG_OTA_GENERATION EQUAL generation)
+        message(FATAL_ERROR "The image has update generation ${generation}, the build settings "
+                            "${ENG_OTA_GENERATION}. Build again.")
+    endif()
+endif()
+
+# Layout: what an update cannot change. A different value needs a complete
+# installation over USB and therefore a new generation.
+set(layout_text "")
+set(table "${BUILD_DIR}/partition_table/partition-table.bin")
+if(EXISTS "${table}")
+    file(SHA256 "${table}" table_hash)
+    string(APPEND layout_text "table=${table_hash};")
+endif()
+if(EXISTS "${BUILD_DIR}/config/sdkconfig.json")
+    file(READ "${BUILD_DIR}/config/sdkconfig.json" sdkconfig)
+    foreach(key ESPTOOLPY_FLASHSIZE PARTITION_TABLE_OFFSET BOOTLOADER_OFFSET_IN_FLASH
+                BOOTLOADER_APP_ROLLBACK_ENABLE BOOTLOADER_APP_ANTI_ROLLBACK SECURE_BOOT
+                SECURE_FLASH_ENC_ENABLED)
+        string(JSON value ERROR_VARIABLE missing GET "${sdkconfig}" ${key})
+        if(missing)
+            set(value "")
+        endif()
+        string(APPEND layout_text "${key}=${value};")
+    endforeach()
+endif()
+string(SHA256 layout "${layout_text}")
+string(SUBSTRING "${layout}" 0 16 layout)
+
+# Compares with the update file of the last release (if given).
+function(check_previous file what)
+    if(NOT EXISTS "${file}")
+        return()
+    endif()
+    file(READ "${file}" previous)
+    string(JSON prev_project ERROR_VARIABLE bad GET "${previous}" project)
+    if(bad OR NOT prev_project STREQUAL project)
+        message(STATUS "Generation check: ${what} is not an update file of ${project}; skipped.")
+        return()
+    endif()
+    string(JSON prev_version ERROR_VARIABLE bad GET "${previous}" version)
+    string(JSON prev_generation ERROR_VARIABLE bad_generation GET "${previous}" generation)
+    if(bad_generation)
+        set(prev_generation 1)
+    endif()
+    string(JSON prev_layout ERROR_VARIABLE bad_layout GET "${previous}" layout)
+    if(generation LESS prev_generation)
+        message(FATAL_ERROR "Update generation ${generation} is lower than ${prev_generation} of "
+                            "${prev_version} (${what}).")
+    endif()
+    if(generation EQUAL prev_generation AND NOT bad_layout AND NOT prev_layout STREQUAL layout)
+        message(FATAL_ERROR "Partition table or bootloader settings differ from ${prev_version} "
+                            "(${what}), but the update generation is still ${generation}. Devices "
+                            "cannot install this by update: raise ENG_OTA_GENERATION in the "
+                            "project's CMakeLists.txt (and set ENG_OTA_INSTALL_URL).")
+    endif()
+    if(generation GREATER prev_generation AND install_url STREQUAL "")
+        message(WARNING "New update generation ${generation} without ENG_OTA_INSTALL_URL: devices "
+                        "show the new version without a link to the installer.")
+    endif()
+    message(STATUS "Generation check against ${prev_version} (${what}): generation ${generation}, ok")
+endfunction()
+if(PREVIOUS_MANIFEST)
+    check_previous("${PREVIOUS_MANIFEST}" "${PREVIOUS_MANIFEST}")
+endif()
+
 # ---- package ----------------------------------------------------------------------
 
 file(SHA256 "${source}" hash)
 file(SIZE "${source}" size)
 set(image_name "${project}-${version}.bin")
 set(manifest_name "${project}.json")
+set(generation_manifest_name "${project}-g${generation}.json")
 set(package "${BUILD_DIR}/ota_publish")
 file(REMOVE_RECURSE "${package}")
 file(MAKE_DIRECTORY "${package}")
@@ -108,9 +196,13 @@ file(WRITE "${package}/${manifest_name}"
   \"url\": \"${image_name}\",
   \"size\": ${size},
   \"sha256\": \"${hash}\",
-  \"notes\": \"${notes}\"
+  \"notes\": \"${notes}\",
+  \"generation\": ${generation},
+  \"install_url\": \"${install_url}\",
+  \"layout\": \"${layout}\"
 }
 ")
+file(COPY_FILE "${package}/${manifest_name}" "${package}/${generation_manifest_name}")
 
 # ---- local folder -------------------------------------------------------------------
 
@@ -130,10 +222,13 @@ if(DESTINATION_DIR)
         file(COPY_FILE "${package}/${image_name}" "${image}.part")
         file(RENAME "${image}.part" "${image}")
     endif()
-    file(COPY_FILE "${package}/${manifest_name}" "${DESTINATION_DIR}/${manifest_name}.part")
-    file(RENAME "${DESTINATION_DIR}/${manifest_name}.part" "${DESTINATION_DIR}/${manifest_name}")
-    message(STATUS "Published ${project} ${version} (${target}) to ${DESTINATION_DIR}: "
-                   "${image_name}, ${manifest_name}")
+    check_previous("${DESTINATION_DIR}/${manifest_name}" "${DESTINATION_DIR}")
+    foreach(name ${generation_manifest_name} ${manifest_name})
+        file(COPY_FILE "${package}/${name}" "${DESTINATION_DIR}/${name}.part")
+        file(RENAME "${DESTINATION_DIR}/${name}.part" "${DESTINATION_DIR}/${name}")
+    endforeach()
+    message(STATUS "Published ${project} ${version} (${target}, generation ${generation}) to "
+                   "${DESTINATION_DIR}: ${image_name}, ${generation_manifest_name}, ${manifest_name}")
     return()
 endif()
 
@@ -239,7 +334,9 @@ endif()
 # ---- upload ------------------------------------------------------------------------------
 
 message(STATUS "Publishing ${project} ${version} (${target}) to ${login}:${remote} ...")
-run_sftp(check "-mkdir \"${remote}\"" "-get \"${remote}/${image_name}\" \"${package}/existing.bin\"")
+run_sftp(check "-mkdir \"${remote}\"" "-get \"${remote}/${image_name}\" \"${package}/existing.bin\""
+         "-get \"${remote}/${manifest_name}\" \"${package}/previous.json\"")
+check_previous("${package}/previous.json" "${CHANNEL} channel on the server")
 set(put_image TRUE)
 if(EXISTS "${package}/existing.bin")
     file(SHA256 "${package}/existing.bin" existing)
@@ -255,20 +352,26 @@ if(put_image)
     run_sftp(upload-image "put \"${package}/${image_name}\" \"${remote}/${image_name}.part\"")
     replace_remote("${image_name}")
 endif()
-run_sftp(upload-json "put \"${package}/${manifest_name}\" \"${remote}/${manifest_name}.part\"")
-replace_remote("${manifest_name}")
+# The generation file first, the main update file last.
+foreach(name ${generation_manifest_name} ${manifest_name})
+    run_sftp(upload-json "put \"${package}/${name}\" \"${remote}/${name}.part\"")
+    replace_remote("${name}")
+endforeach()
 
 # Read both files back and compare.
 run_sftp(verify
     "get \"${remote}/${image_name}\" \"${package}/verify.bin\""
-    "get \"${remote}/${manifest_name}\" \"${package}/verify.json\"")
+    "get \"${remote}/${manifest_name}\" \"${package}/verify.json\""
+    "get \"${remote}/${generation_manifest_name}\" \"${package}/verify-g.json\"")
 file(SHA256 "${package}/verify.bin" verify_bin)
 file(SHA256 "${package}/verify.json" verify_json)
+file(SHA256 "${package}/verify-g.json" verify_generation_json)
 file(SHA256 "${package}/${manifest_name}" local_json)
-if(NOT verify_bin STREQUAL hash OR NOT verify_json STREQUAL local_json)
+if(NOT verify_bin STREQUAL hash OR NOT verify_json STREQUAL local_json OR
+   NOT verify_generation_json STREQUAL local_json)
     message(FATAL_ERROR "The files on the server differ from the upload.")
 endif()
-message(STATUS "Uploaded ${image_name} (${size} bytes) and ${manifest_name}")
+message(STATUS "Uploaded ${image_name} (${size} bytes), ${generation_manifest_name} and ${manifest_name}")
 
 # Check that the web server delivers the file under the expected address.
 if(public_root)

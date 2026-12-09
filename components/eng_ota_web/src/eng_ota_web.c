@@ -88,6 +88,10 @@ static esp_err_t status_get(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "size", o.latest_size);
     cJSON_AddNumberToObject(root, "done", o.done);
     cJSON_AddNumberToObject(root, "total", o.total);
+    cJSON_AddNumberToObject(root, "generation", o.generation);
+    cJSON_AddBoolToObject(root, "usbOnly", o.usb_only);
+    cJSON_AddStringToObject(root, "usbVersion", o.usb_version);
+    cJSON_AddStringToObject(root, "installUrl", o.install_url);
 #if CONFIG_ENG_OTA_WEB_UPLOAD
     cJSON_AddBoolToObject(root, "upload", true);
 #else

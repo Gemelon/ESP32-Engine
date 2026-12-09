@@ -117,11 +117,59 @@ static void test_manifest(void)
     CHECK(!eng_ota_manifest_parse("", 0, MANIFEST, false, "p", "t", 1, &c));
 }
 
+/* A valid manifest with `extra` appended inside the object. */
+static bool parse_extra(const char *extra, eng_ota_candidate_t *c)
+{
+    char json[1024];
+    snprintf(json, sizeof(json),
+             "{\"project\":\"eng_minimal\",\"target\":\"esp32s3\",\"version\":\"2.0.0\","
+             "\"url\":\"eng_minimal-2.0.0.bin\",\"size\":100,\"sha256\":\"%s\"%s}",
+             HASH, extra);
+    return parse(json, c);
+}
+
+static void test_generation(void)
+{
+    eng_ota_candidate_t c;
+    CHECK(parse_extra("", &c) && c.generation == 1 && c.install_url[0] == '\0');
+    CHECK(parse_extra(",\"generation\":2,\"install_url\":\"https://example.github.io/installer/\"", &c));
+    CHECK(c.generation == 2 && strcmp(c.install_url, "https://example.github.io/installer/") == 0);
+    CHECK(parse_extra(",\"generation\":65535", &c) && c.generation == 65535);
+    CHECK(!parse_extra(",\"generation\":0", &c));
+    CHECK(!parse_extra(",\"generation\":65536", &c));
+    CHECK(!parse_extra(",\"generation\":1.5", &c));
+    CHECK(!parse_extra(",\"generation\":\"2\"", &c));
+    CHECK(!parse_extra(",\"install_url\":\"http://example.org/\"", &c));
+    CHECK(!parse_extra(",\"install_url\":\"javascript:alert(1)\"", &c));
+    CHECK(!parse_extra(",\"install_url\":5", &c));
+    CHECK(parse_extra(",\"install_url\":\"\",\"layout\":\"0123456789abcdef\"", &c) && c.install_url[0] == '\0');
+
+    eng_ota_image_info_t info = {.magic = ENG_OTA_IMAGE_INFO_MAGIC, .generation = 3, .info_version = 1};
+    CHECK(eng_ota_image_generation(&info) == 3);
+    info.generation = 0;
+    CHECK(eng_ota_image_generation(&info) == 1);
+    info.magic = 0x12345678;
+    info.generation = 3;
+    CHECK(eng_ota_image_generation(&info) == 1); /* no info block: generation 1 */
+    CHECK(eng_ota_image_generation(NULL) == 1);
+
+    char out[ENG_OTA_URL_MAX];
+    CHECK(eng_ota_generation_url("https://x.org/a/EBCTester.json", 1, out, sizeof(out)) &&
+          strcmp(out, "https://x.org/a/EBCTester-g1.json") == 0);
+    CHECK(eng_ota_generation_url("https://x.org/p.json?k=1", 12, out, sizeof(out)) &&
+          strcmp(out, "https://x.org/p-g12.json?k=1") == 0);
+    CHECK(!eng_ota_generation_url("https://x.org/p.txt", 1, out, sizeof(out)));
+    CHECK(!eng_ota_generation_url("https://x.org/.json", 1, out, sizeof(out)));
+    CHECK(!eng_ota_generation_url("https://x.org/p.json", 0, out, sizeof(out)));
+    CHECK(!eng_ota_generation_url("https://x.org/p.json", 1, out, 10));
+}
+
 int main(void)
 {
     test_versions();
     test_urls();
     test_manifest();
+    test_generation();
     if (failures == 0) {
         printf("ota_policy: all tests passed\n");
     }

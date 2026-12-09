@@ -4,6 +4,11 @@
 cmake_minimum_required(VERSION 3.22)
 
 set(PROJECT_VER "0.1.5")
+# Update generation: raise it when a version changes the partition table or
+# the bootloader; such a version is only offered for installation over USB
+# (see components/eng_ota/README.md, "Update generations").
+set(ENG_OTA_GENERATION 1)
+# set(ENG_OTA_INSTALL_URL "https://example.github.io/my_project/")
 
 # In a real project the engine is a Git submodule:
 #   set(ENG_DIR "${CMAKE_CURRENT_LIST_DIR}/external/esp32-engine")

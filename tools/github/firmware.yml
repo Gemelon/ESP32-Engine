@@ -39,6 +39,8 @@ jobs:
 
       - name: Build
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config --global --add safe.directory '*'
@@ -52,9 +54,36 @@ jobs:
             echo "::error::PROJECT_VER '$version' is not MAJOR.MINOR.PATCH"
             exit 1
           fi
-          mkdir -p dist
+          mkdir -p dist previous
+          # Update file of the latest release: publish_firmware.cmake stops when
+          # the partition table or bootloader settings changed without a new
+          # update generation (ENG_OTA_GENERATION). Nothing before the first release.
+          python - "$project" <<'PY'
+          import json, os, sys, urllib.request
+          name = sys.argv[1] + ".json"
+          api = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases/latest"
+          headers = {"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json"}
+          try:
+              with urllib.request.urlopen(urllib.request.Request(api, headers=headers), timeout=30) as r:
+                  release = json.load(r)
+          except Exception as error:
+              print(f"No previous release ({error}); generation check skipped.")
+              sys.exit(0)
+          asset = next((a for a in release.get("assets", []) if a["name"] == name), None)
+          if asset is None:
+              print(f"{release.get('tag_name')} has no {name}; generation check skipped.")
+              sys.exit(0)
+          headers["Accept"] = "application/octet-stream"
+          with urllib.request.urlopen(urllib.request.Request(asset["url"], headers=headers), timeout=30) as r:
+              open(os.path.join("previous", name), "wb").write(r.read())
+          print(f"Generation check against {name} of {release.get('tag_name')}")
+          PY
+          previous=()
+          if [[ -f "previous/${project}.json" ]]; then
+            previous=("-DPREVIOUS_MANIFEST=$GITHUB_WORKSPACE/previous/${project}.json")
+          fi
           idf.py merge-bin -o "$GITHUB_WORKSPACE/dist/${project}-${version}-full-install.bin"
-          cmake -DBUILD_DIR=build -DDESTINATION_DIR=dist -P external/esp32-engine/tools/publish_firmware.cmake
+          cmake -DBUILD_DIR=build -DDESTINATION_DIR=dist "${previous[@]}" -P external/esp32-engine/tools/publish_firmware.cmake
           echo "PROJECT=$project" >> "$GITHUB_ENV"
           echo "VERSION=$version" >> "$GITHUB_ENV"
           ls -l dist

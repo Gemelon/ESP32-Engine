@@ -5,6 +5,27 @@
 
 ## Unreleased
 
+- `eng_ota`: update generations. `ENG_OTA_GENERATION` (default 1) and
+  `ENG_OTA_INSTALL_URL` in the project's CMakeLists.txt. The generation is
+  stored in the image (section `.rodata_custom_desc`) and in the update file;
+  updates are only installed within one generation, from the server and from
+  a file. A newer version of a later generation is announced on the update
+  page and the status page with a link to the installer for a complete
+  installation over USB. When the update file has another generation, the
+  device reads `<project>-g<generation>.json` for the last firmware of its
+  own generation. New: `eng_ota_generation()`, status fields `generation`,
+  `usb_only`, `usb_version`, `install_url`; `GET /api/ota` returns
+  `generation`, `usbOnly`, `usbVersion`, `installUrl`.
+- `tools/publish_firmware.cmake`: writes `generation`, `install_url` and a
+  `layout` fingerprint (partition table, flash size, bootloader settings)
+  into the update file, publishes `<project>-g<generation>.json` as well, and
+  stops when the layout changed without a new generation
+  (`-DPREVIOUS_MANIFEST`, update file on the server).
+- `tools/github/firmware.yml`: checks the update generation against the
+  latest release before publishing.
+- Migration: a project that puts its own data into `.rodata_custom_desc`
+  must move it; that section now holds the update information of `eng_ota`.
+
 - `eng_storage`: lock watchdog. The holder task and the hold time of each
   medium are tracked in `eng_storage_acquire()`/`eng_storage_release()`.
   Holds longer than `CONFIG_ENG_STORAGE_LOCK_WARN_S` (30 s) are logged with

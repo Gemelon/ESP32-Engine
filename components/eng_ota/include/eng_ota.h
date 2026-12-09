@@ -7,6 +7,8 @@
  *   automatically or on request. A check never installs anything.
  * - Installs an update only on request, from the server or from any other
  *   source through the write API (browser upload, SD card, ...).
+ * - Installs only firmware of the same update generation; a newer firmware
+ *   of a later generation is announced for a complete installation over USB.
  * - Confirms a new firmware once the system is stable (ENG_EVENT_SYSTEM_STABLE);
  *   with bootloader rollback enabled, a firmware that does not get there is
  *   replaced by the previous one at the next start.
@@ -70,6 +72,16 @@ typedef struct {
     /** Progress of an installation in bytes. */
     uint32_t done;
     uint32_t total;
+    /** Update generation of the running firmware (ENG_OTA_GENERATION). */
+    uint32_t generation;
+    /**
+     * The server has a newer firmware of a later generation. It cannot be
+     * installed by update, only completely over USB (install_url).
+     */
+    bool usb_only;
+    char usb_version[32];
+    /** Page for the complete installation from the update file, or "". */
+    char install_url[256];
 } eng_ota_status_t;
 
 void eng_ota_get_status(eng_ota_status_t *out);
@@ -99,6 +111,13 @@ esp_err_t eng_ota_write_end(bool commit);
 
 /** Size of the update slot in bytes (largest possible firmware). */
 size_t eng_ota_slot_size(void);
+
+/**
+ * Update generation of the running firmware: ENG_OTA_GENERATION from the
+ * project's CMakeLists.txt, 1 by default. Updates are only installed
+ * within one generation; see README "Update generations".
+ */
+uint32_t eng_ota_generation(void);
 
 /**
  * Optional guard: returns NULL when an installation may start now, or an
