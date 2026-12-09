@@ -23,6 +23,15 @@
   (`-DPREVIOUS_MANIFEST`, update file on the server).
 - `tools/github/firmware.yml`: checks the update generation against the
   latest release before publishing.
+- `tools/auto_version.cmake` (new): automatic build number. A local build
+  with changed sources (project, `sdkconfig` or engine, including an engine
+  working copy) gets the next PATCH version; it is written to
+  `set(PROJECT_VER ...)` in the project's CMakeLists.txt only when the build
+  succeeded, so a failed build keeps the number for the next attempt. Off in
+  CI. Use: `include(${ENG_DIR}/tools/auto_version.cmake)` before `project()`,
+  `eng_auto_version_finish()` after it.
+- `tools/github/firmware.yml`: the update server upload loads the ESP-IDF
+  environment; it failed with "cmake: command not found".
 - Migration: a project that puts its own data into `.rodata_custom_desc`
   must move it; that section now holds the update information of `eng_ota`.
 
