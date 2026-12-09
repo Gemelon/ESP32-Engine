@@ -12,6 +12,7 @@
 #include "esp_littlefs.h"
 #include "esp_log.h"
 #include "esp_partition.h"
+#include "esp_system.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
@@ -24,6 +25,21 @@ portMUX_TYPE storage_mux = portMUX_INITIALIZER_UNLOCKED;
 
 #define TASK_PERIOD_MS 500
 #define USAGE_REFRESH_MS 60000
+
+/* Lock watchdog. A task holding a medium longer than WARN is logged (with
+ * its name) every WARN interval; after RESTART the device restarts, because
+ * a stuck holder blocks recording and the file manager until a reset.
+ * 0 disables the restart. */
+#ifdef CONFIG_ENG_STORAGE_LOCK_WARN_S
+#define LOCK_WARN_MS (CONFIG_ENG_STORAGE_LOCK_WARN_S * 1000)
+#else
+#define LOCK_WARN_MS 30000
+#endif
+#ifdef CONFIG_ENG_STORAGE_LOCK_RESTART_S
+#define LOCK_RESTART_MS (CONFIG_ENG_STORAGE_LOCK_RESTART_S * 1000)
+#else
+#define LOCK_RESTART_MS 300000
+#endif
 
 /* ---- state ------------------------------------------------------------- */
 
@@ -119,12 +135,25 @@ esp_err_t eng_storage_acquire(eng_storage_medium_t medium, TickType_t timeout)
     if (medium >= ENG_STORAGE_MEDIUM_COUNT || storage_media[medium].lock == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (xSemaphoreTakeRecursive(storage_media[medium].lock, timeout) != pdTRUE) {
+    storage_medium_t *sm = &storage_media[medium];
+    if (xSemaphoreTakeRecursive(sm->lock, timeout) != pdTRUE) {
+        if (timeout > 0 && sm->held_since != 0) {
+            TaskHandle_t holder = sm->holder;
+            ESP_LOGW(TAG, "%s lock wait timed out; held by '%s' for %lu ms",
+                     eng_storage_medium_name(medium), holder ? pcTaskGetName(holder) : "?",
+                     (unsigned long)pdTICKS_TO_MS(xTaskGetTickCount() - sm->held_since));
+        }
         return ESP_ERR_TIMEOUT;
     }
     if (!eng_storage_is_mounted(medium)) {
-        xSemaphoreGiveRecursive(storage_media[medium].lock);
+        xSemaphoreGiveRecursive(sm->lock);
         return ESP_ERR_INVALID_STATE;
+    }
+    if (sm->hold_depth++ == 0) {
+        sm->holder = xTaskGetCurrentTaskHandle();
+        TickType_t now = xTaskGetTickCount();
+        sm->held_since = now ? now : 1;
+        sm->last_progress = sm->held_since;
     }
     return ESP_OK;
 }
@@ -132,7 +161,61 @@ esp_err_t eng_storage_acquire(eng_storage_medium_t medium, TickType_t timeout)
 void eng_storage_release(eng_storage_medium_t medium)
 {
     if (medium < ENG_STORAGE_MEDIUM_COUNT && storage_media[medium].lock) {
-        xSemaphoreGiveRecursive(storage_media[medium].lock);
+        storage_medium_t *sm = &storage_media[medium];
+        if (sm->hold_depth > 0 && sm->holder == xTaskGetCurrentTaskHandle() &&
+            --sm->hold_depth == 0) {
+            sm->held_since = 0;
+            sm->last_progress = 0;
+            sm->holder = NULL;
+            sm->last_hold_warning = 0;
+        }
+        xSemaphoreGiveRecursive(sm->lock);
+    }
+}
+
+void eng_storage_keepalive(eng_storage_medium_t medium)
+{
+    if (medium < ENG_STORAGE_MEDIUM_COUNT &&
+        storage_media[medium].holder == xTaskGetCurrentTaskHandle()) {
+        TickType_t now = xTaskGetTickCount();
+        storage_media[medium].last_progress = now ? now : 1;
+    }
+}
+
+/* Runs in the storage task. */
+static void check_lock_holders(void)
+{
+    const TickType_t now = xTaskGetTickCount();
+    for (size_t m = 0; m < ENG_STORAGE_MEDIUM_COUNT; ++m) {
+        storage_medium_t *sm = &storage_media[m];
+        const TickType_t since = sm->held_since;
+        if (since == 0) {
+            continue;
+        }
+        const TickType_t held = now - since;
+        if (held < pdMS_TO_TICKS(LOCK_WARN_MS)) {
+            continue;
+        }
+        TaskHandle_t holder = sm->holder;
+        const char *name = holder ? pcTaskGetName(holder) : "?";
+        /* Restart only when the holder shows no progress (keepalive) either. */
+        const TickType_t progress = sm->last_progress;
+        const TickType_t stalled = progress != 0 ? now - progress : held;
+        if (LOCK_RESTART_MS > 0 && stalled >= pdMS_TO_TICKS(LOCK_RESTART_MS)) {
+            ESP_LOGE(TAG, "%s lock held by '%s' for %lu s without progress; restarting the device",
+                     eng_storage_medium_name((eng_storage_medium_t)m), name,
+                     (unsigned long)(pdTICKS_TO_MS(stalled) / 1000));
+            vTaskDelay(pdMS_TO_TICKS(500)); /* let the log line reach the console */
+            esp_restart();
+        }
+        if (sm->last_hold_warning == 0 ||
+            now - sm->last_hold_warning >= pdMS_TO_TICKS(LOCK_WARN_MS)) {
+            sm->last_hold_warning = now;
+            ESP_LOGW(TAG, "%s lock held by '%s' for %lu s (last progress %lu s ago)",
+                     eng_storage_medium_name((eng_storage_medium_t)m), name,
+                     (unsigned long)(pdTICKS_TO_MS(held) / 1000),
+                     (unsigned long)(pdTICKS_TO_MS(stalled) / 1000));
+        }
     }
 }
 
@@ -267,6 +350,7 @@ static void storage_task(void *arg)
     TickType_t last_usage = xTaskGetTickCount();
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(TASK_PERIOD_MS));
+        check_lock_holders();
         storage_sd_poll();
         const bool periodic = xTaskGetTickCount() - last_usage >= pdMS_TO_TICKS(USAGE_REFRESH_MS);
         if (periodic || storage_media[ENG_STORAGE_FLASH].usage_dirty) {
@@ -329,6 +413,12 @@ static void storage_describe(eng_status_t *st)
     add_medium_status(st, "SD card", ENG_STORAGE_SD);
 #endif
     eng_status_add(st, "Formatting", "%s", eng_storage_format_allowed() ? "allowed" : "disabled");
+    const TickType_t since = storage_media[ENG_STORAGE_SD].held_since;
+    TaskHandle_t holder = storage_media[ENG_STORAGE_SD].holder;
+    if (since != 0 && xTaskGetTickCount() - since >= pdMS_TO_TICKS(2000)) {
+        eng_status_add(st, "SD lock", "held by %s for %lu s", holder ? pcTaskGetName(holder) : "?",
+                       (unsigned long)(pdTICKS_TO_MS(xTaskGetTickCount() - since) / 1000));
+    }
 }
 
 /* Internal storage uses no GPIO; the SD card only when the hardware is

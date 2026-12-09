@@ -22,6 +22,26 @@ menu "ESP32 Engine: storage"
             manager for internal storage and the SD card. Off: nothing can
             be formatted at run time.
 
+    config ENG_STORAGE_LOCK_WARN_S
+        int "Log a warning when a task holds a medium longer than (s)"
+        range 5 3600
+        default 30
+        help
+            Lock watchdog: a task that holds the SD card or internal storage
+            longer than this is logged with its name, repeated at this
+            interval. The status page shows the holder after 2 s.
+
+    config ENG_STORAGE_LOCK_RESTART_S
+        int "Restart when a medium is held without progress for (s), 0 = off"
+        range 0 3600
+        default 300
+        help
+            Restarts the device when a task holds a medium this long without
+            calling eng_storage_keepalive(). A stuck SD access otherwise
+            blocks recording and the file manager until a reset. Long but
+            working operations (e.g. SQLite with a progress handler) call
+            eng_storage_keepalive() and are not restarted.
+
     config ENG_STORAGE_SD
         bool "SD card support"
         default n

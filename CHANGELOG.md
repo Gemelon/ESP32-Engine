@@ -5,6 +5,15 @@
 
 ## Unreleased
 
+- `eng_storage`: lock watchdog. The holder task and the hold time of each
+  medium are tracked in `eng_storage_acquire()`/`eng_storage_release()`.
+  Holds longer than `CONFIG_ENG_STORAGE_LOCK_WARN_S` (30 s) are logged with
+  the task name, a timed-out acquire logs the current holder, and the status
+  page shows "SD lock" while it is held for more than 2 s. Without progress
+  for `CONFIG_ENG_STORAGE_LOCK_RESTART_S` (300 s, 0 = off) the device
+  restarts. New `eng_storage_keepalive()` for long operations that are still
+  working.
+
 ## v0.4.0 - 2026-12-01
 
 - Engine version: `ENG_VERSION` (`eng_version.h`), `eng_version()`,

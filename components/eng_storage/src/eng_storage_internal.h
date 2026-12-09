@@ -7,6 +7,7 @@
 #include "eng_core.h"
 #include "eng_storage.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 
 #define ENG_STORAGE_MODULE "storage"
 
@@ -14,6 +15,12 @@ typedef struct {
     SemaphoreHandle_t lock;      /* recursive; held during file access */
     eng_storage_info_t info;     /* guarded by storage_mux */
     volatile bool usage_dirty;   /* free space must be recomputed */
+    /* Lock watchdog: set by eng_storage_acquire()/release() of the holder. */
+    uint32_t hold_depth;                 /* only changed by the holding task */
+    volatile TickType_t held_since;      /* 0 = not held via eng_storage_acquire */
+    TaskHandle_t volatile holder;
+    volatile TickType_t last_progress;   /* eng_storage_keepalive() */
+    TickType_t last_hold_warning;
 } storage_medium_t;
 
 extern storage_medium_t storage_media[ENG_STORAGE_MEDIUM_COUNT];

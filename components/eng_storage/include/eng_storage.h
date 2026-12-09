@@ -70,6 +70,14 @@ esp_err_t eng_storage_acquire(eng_storage_medium_t medium, TickType_t timeout);
 void eng_storage_release(eng_storage_medium_t medium);
 
 /**
+ * Tells the lock watchdog that the holder of `medium` is still making
+ * progress (e.g. from a SQLite progress handler during a long query).
+ * Only the restart is postponed; long holds are still logged. Cheap; does
+ * nothing when the calling task does not hold the medium.
+ */
+void eng_storage_keepalive(eng_storage_medium_t medium);
+
+/**
  * Builds the absolute path for `rel` on `medium` after validating it
  * (no "..", no control characters). `rel` may be "" for the root.
  */
