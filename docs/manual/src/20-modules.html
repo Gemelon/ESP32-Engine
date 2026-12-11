@@ -454,7 +454,7 @@ built-in one.</p>
 <ul>
   <li>On the first start (and after a factory reset) the core reads <code>CONFIG_ENG_MAKER_MODE_GPIO</code> (default 47) with pull-down and pull-up, never driving it. Driven high from outside: <b>factory</b> (original board). Low, open or unstable: <b>maker</b>. The result is saved; later starts do not read the pin again.</li>
   <li>Factory, and every firmware without the maker mode (<code>ENG_HW_FIXED</code>): hardware settings always have their defaults – the board values from sdkconfig.</li>
-  <li>Maker: the user enters the hardware on <b>Administration → Hardware</b> and saves "Configuration active". Until then <b>no module uses a GPIO</b>: modules with <code>hardware = true</code> stay WAITING, storage skips the SD card, the network runs only the setup access point (no station, no time server), and updates are not checked. A banner on every page points to the Hardware page.</li>
+  <li>Maker: the user enters the hardware on <b>Administration → Hardware</b> and saves "Configuration active". Until then <b>no module uses a GPIO</b>: modules with <code>hardware = true</code> stay WAITING, storage skips the SD card and updates are not checked. Wi-Fi uses no GPIO and works from the start, so the network can be set up before the hardware. A banner on every page points to the Hardware page.</li>
 </ul>
 
 <h3>Taking part as a module</h3>

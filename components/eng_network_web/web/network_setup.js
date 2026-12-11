@@ -43,9 +43,6 @@ Engine.onPage('network-setup', (root) => {
     const n = net;
     if (!n) {
       box.replaceChildren();
-    } else if (n.ssidSet && !n.stationAllowed) {
-      box.replaceChildren(el('div', { class: 'net-box net-warn' },
-        el('p', { text: t('The Wi-Fi network is used once the hardware configuration is active (Administration → Hardware). Until then only the setup Wi-Fi runs.') })));
     } else if (n.connected) {
       box.replaceChildren(el('div', { class: 'net-box net-ok' },
         el('p', { text: t('Connected to "{ssid}". In this network the device can be reached at:', { ssid: n.ssid }) }),
@@ -246,7 +243,7 @@ Engine.onPage('network-setup', (root) => {
     const passwordInput = form.querySelector('[data-key="password"]');
     const ssid = ssidInput ? ssidInput.value : '';
     const changed = ssid !== net.ssid || (passwordInput && passwordInput.value !== '');
-    if (!changed || ssid === '' || !net.stationAllowed) return;
+    if (!changed || ssid === '') return;
     closeDialog();
     dialog = {
       node: el('div', { class: 'net-overlay', role: 'dialog', 'aria-modal': 'true' }, el('div', { class: 'net-dialog' })),

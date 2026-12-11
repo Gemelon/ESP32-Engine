@@ -414,7 +414,6 @@
   "Open the browser and enter the address shown above.": "Öffne den Browser und gib die Adresse von oben ein.",
   "Setup finished": "Einrichtung abgeschlossen",
   "Tap \"Done\" below. The setup Wi-Fi \"{ap}\" then switches off.": "Tippe unten auf „Fertig“. Das Einrichtungs-WLAN „{ap}“ schaltet sich dann aus.",
-  "The Wi-Fi network is used once the hardware configuration is active (Administration → Hardware). Until then only the setup Wi-Fi runs.": "Das WLAN wird verwendet, sobald die Hardware-Konfiguration aktiv ist (Administration → Hardware). Bis dahin läuft nur das Einrichtungs-WLAN.",
   "The Wi-Fi password is wrong. Check upper and lower case.": "Das WLAN-Passwort ist falsch. Achte auf Groß- und Kleinschreibung.",
   "The device could not connect. Check the network name and the password.": "Das Gerät konnte sich nicht verbinden. Prüfe den Netzwerknamen und das Passwort.",
   "The device is connected to \"{ssid}\" and can be reached there at:": "Das Gerät ist mit „{ssid}“ verbunden und dort erreichbar unter:",

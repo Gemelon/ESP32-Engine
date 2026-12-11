@@ -53,8 +53,6 @@ static esp_err_t network_get(httpd_req_t *req)
 
     cJSON *root = cJSON_CreateObject();
     cJSON_AddBoolToObject(root, "ssidSet", ssid[0] != '\0');
-    /* false in the maker mode until the hardware configuration is active */
-    cJSON_AddBoolToObject(root, "stationAllowed", eng_hw_active());
     cJSON_AddBoolToObject(root, "configured", s.configured);
     cJSON_AddBoolToObject(root, "connected", s.connected);
     cJSON_AddBoolToObject(root, "connecting", s.connecting);

@@ -179,9 +179,9 @@ Firmware that also runs on self-built devices enables `CONFIG_ENG_MAKER_MODE`
   have their defaults, the board values from sdkconfig.
 - Maker: the user enters the hardware on **Administration → Hardware** and
   saves "Configuration active". Until then **no module uses a GPIO**: modules
-  with `hardware = true` stay in `WAITING`, storage skips the SD card, the
-  network runs only the setup access point (no station, no time server), and
-  updates are not checked. Activating checks all GPIOs first: required pins,
+  with `hardware = true` stay in `WAITING`, storage skips the SD card and
+  updates are not checked. Wi-Fi uses no GPIO and works from the start, so
+  the network can be set up before the hardware. Activating checks all GPIOs first: required pins,
   pins that do not exist, reserved pins (`CONFIG_ENG_MAKER_MODE_RESERVED_GPIOS`:
   flash, PSRAM, USB, console) and pins used twice.
 

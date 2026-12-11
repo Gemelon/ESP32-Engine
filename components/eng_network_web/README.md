@@ -32,5 +32,5 @@ API (protected):
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/network` | `{"ssidSet":true,"stationAllowed":true,"configured":true,"connected":true,"connecting":false,"attempt":2,"fail":"","failures":0,"ssid":"Home","ip":"192.168.1.47","rssi":-61,"hostname":"ebctester","mdns":true,"apActive":true,"apSsid":"EBCTester-1A2B","apIp":"192.168.4.1"}`; `fail`: `""`, `password`, `not_found`, `other` |
+| `GET /api/network` | `{"ssidSet":true,"configured":true,"connected":true,"connecting":false,"attempt":2,"fail":"","failures":0,"ssid":"Home","ip":"192.168.1.47","rssi":-61,"hostname":"ebctester","mdns":true,"apActive":true,"apSsid":"EBCTester-1A2B","apIp":"192.168.4.1"}`; `fail`: `""`, `password`, `not_found`, `other` |
 | `POST /api/network/ap-off` | switches the setup access point off after about 1.5 s; 409 when the station is not connected or `ap_mode` is `always` |

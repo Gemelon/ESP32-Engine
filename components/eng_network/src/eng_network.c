@@ -26,7 +26,7 @@ ESP_EVENT_DEFINE_BASE(ENG_NETWORK_EVENT);
 /* Private events: timer callbacks hand work to the event loop task, so all
  * Wi-Fi state changes run in one task. */
 ESP_EVENT_DEFINE_BASE(ENG_NETWORK_INTERNAL);
-enum { INTERNAL_RETRY, INTERNAL_FALLBACK, INTERNAL_AP_OFF, INTERNAL_AP_STOP };
+enum { INTERNAL_RETRY, INTERNAL_FALLBACK, INTERNAL_AP_OFF, INTERNAL_AP_STOP, INTERNAL_RECONFIGURE };
 
 #define RETRY_MAX_S 30
 #define AP_IP "192.168.4.1"
@@ -89,7 +89,7 @@ static portMUX_TYPE status_lock = portMUX_INITIALIZER_UNLOCKED;
 static eng_network_status_t status; /* guarded by status_lock */
 static esp_netif_t *sta_netif;
 static esp_netif_t *ap_netif;
-static esp_timer_handle_t retry_timer, fallback_timer, ap_off_timer, ap_stop_timer;
+static esp_timer_handle_t retry_timer, fallback_timer, ap_off_timer, ap_stop_timer, reconfigure_timer;
 static uint32_t retry_delay_s = 1;
 static bool sntp_initialized;
 static bool sntp_started;
@@ -258,6 +258,12 @@ static void post_internal(void *arg)
     esp_event_post(ENG_NETWORK_INTERNAL, (int32_t)(intptr_t)arg, NULL, 0, 0);
 }
 
+static void restart_timer_ms(esp_timer_handle_t timer, uint32_t ms)
+{
+    esp_timer_stop(timer);
+    esp_timer_start_once(timer, (uint64_t)ms * 1000ULL);
+}
+
 static void restart_timer(esp_timer_handle_t timer, uint32_t seconds)
 {
     esp_timer_stop(timer);
@@ -266,13 +272,11 @@ static void restart_timer(esp_timer_handle_t timer, uint32_t seconds)
 
 /* ---- Wi-Fi configuration --------------------------------------------- */
 
-/* In the maker mode without an active hardware configuration only the
- * setup access point runs (no station, no time server), as on v2 devices. */
+/* Wi-Fi uses no GPIO, so the station also runs in the maker mode before the
+ * hardware configuration is active: the user must be able to set up the
+ * network and see the address of the device first. */
 static bool station_configured(void)
 {
-    if (!eng_hw_active()) {
-        return false;
-    }
     char ssid[33];
     eng_settings_get_str(MODULE, "ssid", ssid, sizeof(ssid));
     return ssid[0] != '\0';
@@ -315,23 +319,37 @@ static esp_err_t apply_sta_config(void)
 
 /* Sets the Wi-Fi mode from `configured` and `ap_wanted`. The station
  * configuration is only rewritten when `update_sta` is true, so switching the
- * access point on or off does not interrupt an existing connection. */
+ * access point on or off does not interrupt an existing connection.
+ *
+ * While the setup access point runs, the mode is always APSTA (as in v2), and
+ * the mode and the access point configuration are only set when they change:
+ * esp_wifi_set_mode() or esp_wifi_set_config(WIFI_IF_AP) on a running access
+ * point restarts it, and the phone that has just saved the credentials loses
+ * the setup Wi-Fi before it can see the new address. */
 static esp_err_t apply_mode(bool configured, bool ap_wanted, bool update_sta)
 {
-    const wifi_mode_t mode = !configured ? WIFI_MODE_AP : ap_wanted ? WIFI_MODE_APSTA : WIFI_MODE_STA;
-    esp_err_t err = esp_wifi_set_mode(mode);
-    if (err != ESP_OK) {
-        return err;
-    }
-    if (mode != WIFI_MODE_STA) {
-        err = apply_ap_config();
+    static bool ap_config_set;
+    const wifi_mode_t mode = (ap_wanted || !configured) ? WIFI_MODE_APSTA : WIFI_MODE_STA;
+    wifi_mode_t current = WIFI_MODE_NULL;
+    esp_err_t err = ESP_OK;
+    if (esp_wifi_get_mode(&current) != ESP_OK || current != mode) {
+        err = esp_wifi_set_mode(mode);
         if (err != ESP_OK) {
             return err;
         }
     }
-    if (mode != WIFI_MODE_AP && update_sta) {
+    if (mode == WIFI_MODE_STA) {
+        ap_config_set = false;
+    } else if (!ap_config_set) {
+        err = apply_ap_config();
+        if (err != ESP_OK) {
+            return err;
+        }
+        ap_config_set = true;
+    }
+    if (configured && update_sta) {
         err = apply_sta_config();
-    } else if (mode == WIFI_MODE_AP) {
+    } else if (!configured) {
         taskENTER_CRITICAL(&status_lock);
         status.configured = false;
         status.ssid[0] = '\0';
@@ -358,9 +376,11 @@ static void reconfigure_station(void)
         /* Not connected from now on: a setup page must not take the old
          * address for the result of the new attempt. */
         update_status(set_connected, NULL);
-        esp_wifi_disconnect();
         esp_event_post(ENG_NETWORK_EVENT, ENG_NETWORK_EVENT_DISCONNECTED, NULL, 0, 0);
     }
+    /* Always, as in v2: this also stops a running connection attempt.
+     * Without it esp_wifi_set_config() fails with "sta is connecting". */
+    esp_wifi_disconnect();
     const esp_err_t err = apply_mode(configured, !configured || always_ap || is_ap_active(), true);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Cannot apply Wi-Fi settings: %s", esp_err_to_name(err));
@@ -380,9 +400,6 @@ static void sntp_setup(void)
 {
     char server[65];
     eng_settings_get_str(MODULE, "sntp", server, sizeof(server));
-    if (!eng_hw_active()) {
-        return;
-    }
     if (sntp_initialized) {
         esp_netif_sntp_deinit();
         sntp_initialized = false;
@@ -423,8 +440,12 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
             const bool was_connected = is_connected();
             update_status(set_connected, NULL);
-            if (!was_connected && data != NULL) {
-                const wifi_event_sta_disconnected_t *d = data;
+            const wifi_event_sta_disconnected_t *d = data;
+            /* ASSOC_LEAVE is our own esp_wifi_disconnect() in
+             * reconfigure_station(): not a failure, and the new attempt is
+             * already running, so no retry either. */
+            const bool own_leave = !was_connected && d != NULL && d->reason == WIFI_REASON_ASSOC_LEAVE;
+            if (!was_connected && d != NULL && !own_leave) {
                 const eng_network_fail_t fail = fail_from_reason(d->reason);
                 update_status(set_failure, &fail);
                 ESP_LOGD(TAG, "Connection attempt failed, reason %u", d->reason);
@@ -436,7 +457,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
                     restart_timer(fallback_timer, CONFIG_ENG_NETWORK_FALLBACK_DELAY_S);
                 }
             }
-            if (station_configured()) {
+            if (station_configured() && !own_leave) {
                 restart_timer(retry_timer, retry_delay_s);
                 retry_delay_s = retry_delay_s * 2 > RETRY_MAX_S ? RETRY_MAX_S : retry_delay_s * 2;
             }
@@ -489,6 +510,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             } else if (is_connected() && !always_ap) {
                 apply_mode(true, false, false);
             }
+        } else if (id == INTERNAL_RECONFIGURE) {
+            reconfigure_station();
         } else if (id == INTERNAL_AP_STOP) {
             if (is_connected() && !always_ap && is_ap_active()) {
                 esp_timer_stop(ap_off_timer);
@@ -500,7 +523,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         const eng_event_setting_t *changed = data;
         if (strcmp(changed->module, MODULE) == 0) {
             if (strcmp(changed->key, "ssid") == 0 || strcmp(changed->key, "password") == 0) {
-                reconfigure_station();
+                /* SSID and password arrive as two changes; one attempt for both. */
+                restart_timer_ms(reconfigure_timer, 300);
             } else if (strcmp(changed->key, "ap_password") == 0) {
                 if (is_ap_active() && apply_ap_config() != ESP_OK) {
                     ESP_LOGE(TAG, "Cannot apply access point password");
@@ -603,6 +627,7 @@ static esp_err_t network_start(void)
         (err = create_timer(post_internal, (void *)(intptr_t)INTERNAL_FALLBACK, "net_fallback", &fallback_timer)) != ESP_OK ||
         (err = create_timer(post_internal, (void *)(intptr_t)INTERNAL_AP_OFF, "net_ap_off", &ap_off_timer)) != ESP_OK ||
         (err = create_timer(post_internal, (void *)(intptr_t)INTERNAL_AP_STOP, "net_ap_stop", &ap_stop_timer)) != ESP_OK ||
+        (err = create_timer(post_internal, (void *)(intptr_t)INTERNAL_RECONFIGURE, "net_reconf", &reconfigure_timer)) != ESP_OK ||
         (err = create_timer(time_sync_poll, NULL, "net_time", &time_timer)) != ESP_OK) {
         return err;
     }

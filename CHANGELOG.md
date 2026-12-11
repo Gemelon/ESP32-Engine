@@ -5,6 +5,20 @@
 
 ## Unreleased
 
+- `eng_network`: in the maker mode the Wi-Fi station (and the time server)
+  also runs before the hardware configuration is active. Before, saved
+  credentials were silently ignored until then, so the connection dialog
+  never appeared and the user never saw the address of the device. Wi-Fi
+  uses no GPIO. `GET /api/network` no longer has `stationAllowed`.
+- `eng_network`: saving new credentials no longer drops the phone or PC on
+  the setup access point. While the access point runs, the mode is always
+  APSTA (as in v2), and mode and access point configuration are only set when
+  they change; before, every save restarted the access point, so the
+  connection dialog could never show the new address.
+  Saving SSID and password now starts one attempt (the two changes are
+  combined), and a running attempt is stopped first; before, the second
+  change failed with "sta is connecting, cannot set config" and no
+  connection was made. Our own disconnect no longer counts as a failure.
 - `eng_network_web` (new glue component, module `network_web`): the Wi-Fi
   card of the settings page shows whether the device is connected and its
   address (`http://<ip>`, plus `<host name>.local` when a module `mdns`
