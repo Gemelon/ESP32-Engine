@@ -1,0 +1,32 @@
+<!-- SPDX-FileCopyrightText: 2026 Thomas Stoll
+     SPDX-License-Identifier: Apache-2.0 -->
+<style>
+  .net-status { margin: 4px 0 12px; }
+  .net-status:empty { display: none; }
+  .net-box { border: 2px solid var(--border); border-radius: var(--radius); padding: 12px 14px; }
+  .net-box p { margin: 0 0 6px; }
+  .net-box p:last-child { margin-bottom: 0; }
+  .net-ok { border-color: var(--ok); }
+  .net-warn { border-color: var(--warn); }
+  .net-error { border-color: var(--danger); }
+  .net-address { display: block; margin: 6px 0; font-size: clamp(20px, 6vw, 28px); font-weight: 700;
+    word-break: break-all; color: var(--primary); text-decoration: none; }
+  .net-address-box { margin: 12px 0; padding: 10px; border: 2px solid var(--ok); border-radius: var(--radius);
+    text-align: center; }
+  .net-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-start;
+    justify-content: center; padding: 16px; overflow-y: auto; background: rgba(16, 42, 67, 0.55); }
+  .net-dialog { width: 100%; max-width: 540px; margin: auto 0; background: var(--surface); color: var(--text);
+    border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
+  .net-dialog h2 { margin: 0 0 12px; font-size: 22px; }
+  .net-dialog p { margin: 0 0 10px; }
+  .net-dialog ol { margin: 0 0 14px; padding-left: 22px; }
+  .net-dialog li { margin-bottom: 6px; }
+  .net-photo { margin: 12px 0; padding: 10px 12px; border: 2px solid var(--warn); border-radius: var(--radius);
+    font-weight: 700; }
+  .net-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .net-actions .btn { flex: 1 1 auto; }
+  .net-spinner { width: 36px; height: 36px; margin: 8px auto 16px; border: 4px solid var(--border);
+    border-top-color: var(--primary); border-radius: 50%; animation: net-spin 1s linear infinite; }
+  @keyframes net-spin { to { transform: rotate(360deg); } }
+</style>
+<div class="net-status" aria-live="polite"></div>

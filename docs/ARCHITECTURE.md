@@ -32,6 +32,7 @@ esp32-engine/
 ├─ components/
 │  ├─ eng_core/        central infrastructure (always required)
 │  ├─ eng_network/     Wi-Fi station, setup access point, SNTP
+│  ├─ eng_network_web/ Wi-Fi connection result and address (glue)
 │  ├─ eng_web/         HTTP server, login, base web UI, extension API
 │  ├─ eng_storage/     internal memory (LittleFS) and SD card
 │  ├─ eng_storage_web/ file manager page (glue component)
@@ -299,6 +300,7 @@ CSS variables; `/?skin=default` always restores the built-in look.
 | --- | --- | --- |
 | `eng_core` | Registry, settings, events, status, system | – |
 | `eng_network` | Wi-Fi station, setup AP, SNTP | core |
+| `eng_network_web` | Wi-Fi connection result and address in the settings (glue) | network, web |
 | `eng_web` | HTTP server, login, base UI | core |
 | `eng_storage` | LittleFS, optional SD card, resource lookup SD → flash → firmware | core |
 | `eng_storage_web` | File manager page (glue) | storage, web |

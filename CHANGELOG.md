@@ -5,6 +5,24 @@
 
 ## Unreleased
 
+- `eng_network_web` (new glue component, module `network_web`): the Wi-Fi
+  card of the settings page shows whether the device is connected and its
+  address (`http://<ip>`, plus `<host name>.local` when a module `mdns`
+  runs). After new credentials are saved, a dialog follows the connection
+  attempt and shows the new address in large letters while the browser is
+  still on the setup access point: copy button, "take a photo" hint, next
+  steps and "Done", which switches the access point off. Wrong password and
+  network not found (2.4 GHz only) are reported in plain words. Routes
+  `GET /api/network`, `POST /api/network/ap-off`. Projects add
+  `eng_network_web` to `REQUIRES`.
+- `eng_network`: `eng_network_status_t` has new fields at the end
+  (`connecting`, `attempt`, `fail`, `failures`); new enum
+  `eng_network_fail_t` and `eng_network_stop_setup_ap()`. The name of the
+  setup access point is in the status from the start, not only while it
+  runs. Changing the credentials marks the station as disconnected at once
+  (event `DISCONNECTED`), so the old address is never taken for the result
+  of the new attempt.
+
 - `eng_ota`: update generations. `ENG_OTA_GENERATION` (default 1) and
   `ENG_OTA_INSTALL_URL` in the project's CMakeLists.txt. The generation is
   stored in the image (section `.rodata_custom_desc`) and in the update file;

@@ -26,7 +26,7 @@ ESP_EVENT_DEFINE_BASE(ENG_NETWORK_EVENT);
 /* Private events: timer callbacks hand work to the event loop task, so all
  * Wi-Fi state changes run in one task. */
 ESP_EVENT_DEFINE_BASE(ENG_NETWORK_INTERNAL);
-enum { INTERNAL_RETRY, INTERNAL_FALLBACK, INTERNAL_AP_OFF };
+enum { INTERNAL_RETRY, INTERNAL_FALLBACK, INTERNAL_AP_OFF, INTERNAL_AP_STOP };
 
 #define RETRY_MAX_S 30
 #define AP_IP "192.168.4.1"
@@ -89,7 +89,7 @@ static portMUX_TYPE status_lock = portMUX_INITIALIZER_UNLOCKED;
 static eng_network_status_t status; /* guarded by status_lock */
 static esp_netif_t *sta_netif;
 static esp_netif_t *ap_netif;
-static esp_timer_handle_t retry_timer, fallback_timer, ap_off_timer;
+static esp_timer_handle_t retry_timer, fallback_timer, ap_off_timer, ap_stop_timer;
 static uint32_t retry_delay_s = 1;
 static bool sntp_initialized;
 static bool sntp_started;
@@ -118,6 +118,23 @@ static void set_ap(eng_network_status_t *s, const void *arg)
     s->ap_active = *(const bool *)arg;
 }
 
+/* A new attempt with new credentials: earlier failures no longer count. */
+static void set_new_attempt(eng_network_status_t *s, const void *arg)
+{
+    (void)arg;
+    s->attempt += 1;
+    s->fail = ENG_NETWORK_FAIL_NONE;
+    s->failures = 0;
+}
+
+static void set_failure(eng_network_status_t *s, const void *arg)
+{
+    s->fail = *(const eng_network_fail_t *)arg;
+    if (s->failures < UINT8_MAX) {
+        s->failures += 1;
+    }
+}
+
 static void set_time(eng_network_status_t *s, const void *arg)
 {
     (void)arg;
@@ -132,6 +149,7 @@ void eng_network_get_status(eng_network_status_t *out)
     taskENTER_CRITICAL(&status_lock);
     *out = status;
     taskEXIT_CRITICAL(&status_lock);
+    out->connecting = out->configured && !out->connected;
     out->rssi = 0;
     if (out->connected) {
         wifi_ap_record_t info;
@@ -214,6 +232,25 @@ static void effective_ap_password(char *out, size_t len)
         ESP_LOGI(TAG, "No access point password configured; generated one");
     }
     strlcpy(out, generated, len);
+}
+
+/* Groups the disconnect reasons a user can act on. */
+static eng_network_fail_t fail_from_reason(uint8_t reason)
+{
+    switch (reason) {
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_MIC_FAILURE:
+        return ENG_NETWORK_FAIL_WRONG_PASSWORD;
+    case WIFI_REASON_NO_AP_FOUND:
+    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
+    case WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD:
+        return ENG_NETWORK_FAIL_NOT_FOUND;
+    default:
+        return ENG_NETWORK_FAIL_OTHER;
+    }
 }
 
 static void post_internal(void *arg)
@@ -318,7 +355,11 @@ static void reconfigure_station(void)
     esp_timer_stop(ap_off_timer);
     retry_delay_s = 1;
     if (is_connected()) {
+        /* Not connected from now on: a setup page must not take the old
+         * address for the result of the new attempt. */
+        update_status(set_connected, NULL);
         esp_wifi_disconnect();
+        esp_event_post(ENG_NETWORK_EVENT, ENG_NETWORK_EVENT_DISCONNECTED, NULL, 0, 0);
     }
     const esp_err_t err = apply_mode(configured, !configured || always_ap || is_ap_active(), true);
     if (err != ESP_OK) {
@@ -326,6 +367,7 @@ static void reconfigure_station(void)
         return;
     }
     if (configured) {
+        update_status(set_new_attempt, NULL);
         ESP_LOGI(TAG, "Connecting to '%s'", status.ssid);
         connect_now();
         if (!always_ap) {
@@ -381,6 +423,12 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
             const bool was_connected = is_connected();
             update_status(set_connected, NULL);
+            if (!was_connected && data != NULL) {
+                const wifi_event_sta_disconnected_t *d = data;
+                const eng_network_fail_t fail = fail_from_reason(d->reason);
+                update_status(set_failure, &fail);
+                ESP_LOGD(TAG, "Connection attempt failed, reason %u", d->reason);
+            }
             if (was_connected) {
                 ESP_LOGW(TAG, "Wi-Fi connection lost");
                 esp_event_post(ENG_NETWORK_EVENT, ENG_NETWORK_EVENT_DISCONNECTED, NULL, 0, 0);
@@ -441,6 +489,12 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             } else if (is_connected() && !always_ap) {
                 apply_mode(true, false, false);
             }
+        } else if (id == INTERNAL_AP_STOP) {
+            if (is_connected() && !always_ap && is_ap_active()) {
+                esp_timer_stop(ap_off_timer);
+                ESP_LOGI(TAG, "Setup access point switched off by the user");
+                apply_mode(true, false, false);
+            }
         }
     } else if (base == ENG_EVENT && id == ENG_EVENT_SETTING_CHANGED) {
         const eng_event_setting_t *changed = data;
@@ -464,8 +518,11 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             char host[33];
             make_hostname(host, sizeof(host));
             esp_netif_set_hostname(sta_netif, host);
+            char ap_ssid[33];
+            make_ap_ssid(ap_ssid);
             taskENTER_CRITICAL(&status_lock);
             strlcpy(status.hostname, host, sizeof(status.hostname));
+            strlcpy(status.ap_ssid, ap_ssid, sizeof(status.ap_ssid));
             taskEXIT_CRITICAL(&status_lock);
             if (is_ap_active()) {
                 apply_ap_config();
@@ -488,6 +545,15 @@ static void time_sync_poll(void *arg)
             esp_event_post(ENG_NETWORK_EVENT, ENG_NETWORK_EVENT_TIME_SYNCED, &now, sizeof(now), 0);
         }
     }
+}
+
+esp_err_t eng_network_stop_setup_ap(void)
+{
+    if (ap_stop_timer == NULL || always_ap || !is_connected()) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_timer_stop(ap_stop_timer);
+    return esp_timer_start_once(ap_stop_timer, 1500 * 1000ULL);
 }
 
 /* ---- module ----------------------------------------------------------- */
@@ -518,6 +584,9 @@ static esp_err_t network_start(void)
     make_hostname(host, sizeof(host));
     esp_netif_set_hostname(sta_netif, host);
     strlcpy(status.hostname, host, sizeof(status.hostname));
+    /* Known before the access point runs, so pages can name it. */
+    make_ap_ssid(status.ap_ssid);
+    strlcpy(status.ap_ip, AP_IP, sizeof(status.ap_ip));
 
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     err = esp_wifi_init(&init);
@@ -533,6 +602,7 @@ static esp_err_t network_start(void)
     if ((err = create_timer(post_internal, (void *)(intptr_t)INTERNAL_RETRY, "net_retry", &retry_timer)) != ESP_OK ||
         (err = create_timer(post_internal, (void *)(intptr_t)INTERNAL_FALLBACK, "net_fallback", &fallback_timer)) != ESP_OK ||
         (err = create_timer(post_internal, (void *)(intptr_t)INTERNAL_AP_OFF, "net_ap_off", &ap_off_timer)) != ESP_OK ||
+        (err = create_timer(post_internal, (void *)(intptr_t)INTERNAL_AP_STOP, "net_ap_stop", &ap_stop_timer)) != ESP_OK ||
         (err = create_timer(time_sync_poll, NULL, "net_time", &time_timer)) != ESP_OK) {
         return err;
     }

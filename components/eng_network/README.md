@@ -41,4 +41,13 @@ Requires: `eng_core`.
 
 ## API
 
-`eng_network_get_status()`
+- `eng_network_get_status()`: current state. For setup pages it also reports
+  the connection attempt: `connecting`, `attempt` (counts attempts started by
+  new credentials), `fail` (`ENG_NETWORK_FAIL_WRONG_PASSWORD`, `_NOT_FOUND`,
+  `_OTHER`) and `failures` (failed tries of this attempt).
+- `eng_network_stop_setup_ap()`: switches the setup access point off after
+  about 1.5 s, also while clients are connected. Only while the station is
+  connected and `ap_mode` is not `always`.
+
+The web page for the connection result is the glue component
+`eng_network_web`.

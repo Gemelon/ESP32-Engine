@@ -18,6 +18,7 @@ Toolchain: **ESP-IDF v6.0.1**.
 | --- | --- | --- |
 | [`eng_core`](components/eng_core) | Module registry, settings, events, status, system | available |
 | [`eng_network`](components/eng_network) | Wi-Fi station, setup access point, SNTP | available |
+| [`eng_network_web`](components/eng_network_web) | Connection result and device address in the Wi-Fi settings (glue: network + web) | available |
 | [`eng_web`](components/eng_web) | HTTP server, login, base web interface, extensions | available |
 | [`eng_storage`](components/eng_storage) | Internal memory (LittleFS), optional SD card, resource lookup | available |
 | [`eng_storage_web`](components/eng_storage_web) | File manager page (glue: storage + web) | available |
@@ -76,7 +77,7 @@ under **Settings → Network** and change the admin password under
 
    ```cmake
    idf_component_register(SRCS "main.c" INCLUDE_DIRS "."
-                          REQUIRES eng_core eng_network eng_web eng_storage eng_storage_web
+                          REQUIRES eng_core eng_network eng_network_web eng_web eng_storage eng_storage_web
                                    eng_i18n eng_i18n_storage
                           WHOLE_ARCHIVE)
    ```
