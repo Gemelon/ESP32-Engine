@@ -1,0 +1,189 @@
+<!-- SPDX-FileCopyrightText: 2026 Thomas Stoll
+     SPDX-License-Identifier: Apache-2.0 -->
+<section class="part-page">
+  <h1 class="part-title">Appendix</h1>
+</section>
+
+<h2 class="chapter appendix">Appendix A – API index</h2>
+<p>Public functions by header. Details are in the header comments and in the chapters of Part II and III.</p>
+<table class="compact api">
+  <thead><tr><th>Header</th><th>Functions</th></tr></thead>
+  <tbody>
+  <tr><td class="k">eng_core.h – modules and start</td><td>eng_module_register (via ENG_MODULE_REGISTER), eng_start, eng_module_count, eng_module_at, eng_module_find, eng_module_is_running, eng_module_state_name, eng_status_add</td></tr>
+  <tr><td class="k">eng_core.h – settings</td><td>eng_settings_register (via ENG_SETTING_* macros), eng_settings_get_bool / _int / _str, eng_settings_set_bool / _int / _str, eng_settings_set_from_string, eng_settings_is_set, eng_settings_reset, eng_settings_find, eng_settings_count, eng_settings_at, eng_settings_check_string, eng_settings_set_group_title, eng_settings_group_title</td></tr>
+  <tr><td class="k">eng_core.h – system</td><td>eng_device_name, eng_device_id, eng_uptime_s, eng_system_is_stable, eng_system_restart, eng_system_factory_reset, eng_identify, eng_identify_available, eng_identify_set_available, eng_task_create, eng_task_core, eng_version, eng_version_git</td></tr>
+  <tr><td class="k">eng_core.h – time</td><td>eng_time_set, eng_time_valid, eng_time_source</td></tr>
+  <tr><td class="k">eng_core.h – maker mode</td><td>eng_hw_mode, eng_hw_active, eng_hw_active_saved, eng_hw_set_active, eng_hw_check</td></tr>
+  <tr><td class="k">eng_pins.h</td><td>eng_pins_add, eng_pins_check, eng_pins_parse_mask</td></tr>
+  <tr><td class="k">eng_setting_types.h</td><td>eng_setting_def_valid, eng_setting_int_valid, eng_setting_str_valid, eng_setting_parse_int</td></tr>
+  <tr><td class="k">eng_network.h</td><td>eng_network_get_status</td></tr>
+  <tr><td class="k">eng_web.h</td><td>eng_web_register_section, eng_web_register_page, eng_web_register_route, eng_web_read_body, eng_web_send_json, eng_web_send_error, eng_web_is_running</td></tr>
+  <tr><td class="k">eng_storage.h</td><td>eng_storage_acquire, eng_storage_release, eng_storage_keepalive, eng_storage_path, eng_storage_root, eng_storage_find, eng_storage_is_mounted, eng_storage_get_info, eng_storage_format, eng_storage_format_allowed, eng_storage_notify_changed, eng_storage_medium_name, eng_storage_medium_from_name</td></tr>
+  <tr><td class="k">eng_storage_path.h</td><td>eng_storage_name_valid, eng_storage_path_join, eng_storage_path_normalize, eng_storage_url_decode</td></tr>
+  <tr><td class="k">eng_i18n.h</td><td>eng_i18n_add_catalog, eng_i18n_default_language, eng_i18n_code_valid, eng_i18n_set_file_source; macro ENG_TEXT</td></tr>
+  <tr><td class="k">eng_skins.h</td><td>eng_skins_add_builtin, eng_skins_name_valid, eng_skins_set_file_source</td></tr>
+  <tr><td class="k">eng_ota.h</td><td>eng_ota_check, eng_ota_install, eng_ota_get_status, eng_ota_write_begin, eng_ota_write, eng_ota_write_end, eng_ota_slot_size, eng_ota_generation, eng_ota_set_guard, eng_ota_set_health_check</td></tr>
+  <tr><td class="k">eng_status_led.h</td><td>eng_status_led_set, eng_status_led_clear, eng_status_led_blip, eng_status_led_add_function, eng_status_led_pixels, eng_status_led_function_id, eng_status_led_function_title, eng_status_led_count, eng_status_led_max_count</td></tr>
+  <tr><td class="k">eng_rtc.h</td><td>eng_rtc_set_driver</td></tr>
+  <tr><td class="k">eng_i2c.h</td><td>eng_i2c_register_settings, eng_i2c_pins, eng_i2c_configured, eng_i2c_bus, eng_i2c_add_device</td></tr>
+  <tr><td class="k">eng_log.h</td><td>eng_log_capturing, eng_log_read, eng_log_cursor, eng_log_clear, eng_log_dropped</td></tr>
+  </tbody>
+</table>
+<h3 class="nonum">Events</h3>
+<table class="compact">
+  <tbody>
+  <tr><td class="k">ENG_EVENT</td><td>MODULE_STATE, SETTING_CHANGED, SYSTEM_STABLE, RESTARTING, IDENTIFY, TIME_SET</td></tr>
+  <tr><td class="k">ENG_NETWORK_EVENT</td><td>CONNECTED, DISCONNECTED, AP_STARTED, AP_STOPPED, TIME_SYNCED</td></tr>
+  <tr><td class="k">ENG_STORAGE_EVENT</td><td>MOUNTED, UNMOUNTED, FORMATTED</td></tr>
+  <tr><td class="k">ENG_OTA_EVENT</td><td>PHASE</td></tr>
+  </tbody>
+</table>
+<h3 class="nonum">Setting macros and flags</h3>
+<p><code>ENG_SETTING_BOOL</code>, <code>ENG_SETTING_INT</code>, <code>ENG_SETTING_STRING</code>, <code>ENG_SETTING_STRING_LIMIT</code>,
+<code>ENG_SETTING_ENUM</code>, <code>ENG_SETTING_GPIO</code>; flags <code>ENG_SETTING_F_SECRET</code>, <code>_REBOOT</code>,
+<code>_ADVANCED</code>, <code>_HIDDEN</code>, <code>_READ_ONLY</code>, <code>_HARDWARE</code>, <code>_GPIO</code>.</p>
+
+<h2 class="chapter appendix">Appendix B – Kconfig options</h2>
+<p>All engine options with their defaults (menuconfig → ESP32 Engine). Board files override some of them, for
+example the SD card and LED pins.</p>
+<table class="compact">
+  <thead><tr><th>Option</th><th>Title</th><th>Default</th></tr></thead>
+  <tbody>
+  <tr class="group"><td colspan="3"><b>eng_core</b></td></tr>
+  <tr><td class="k">CONFIG_ENG_DEVICE_NAME</td><td>Default device name</td><td>&quot;ESP32 Engine&quot;</td></tr>
+  <tr><td class="k">CONFIG_ENG_STABLE_DELAY_MS</td><td>Delay before the system is considered stable (ms)</td><td>10000</td></tr>
+  <tr><td class="k">CONFIG_ENG_TASK_AFFINITY_CPU0</td><td>Core 0 (keeps core 1 free for the project)</td><td></td></tr>
+  <tr><td class="k">CONFIG_ENG_TASK_AFFINITY_CPU1</td><td>Core 1</td><td></td></tr>
+  <tr><td class="k">CONFIG_ENG_TASK_AFFINITY_ANY</td><td>Any core (scheduler decides)</td><td></td></tr>
+  <tr><td class="k">CONFIG_ENG_TASK_CORE</td><td>derived</td><td>0</td></tr>
+  <tr><td class="k">CONFIG_ENG_MAKER_MODE</td><td>Maker mode (hardware set up in the browser)</td><td>n</td></tr>
+  <tr><td class="k">CONFIG_ENG_MAKER_MODE_GPIO</td><td>GPIO that tells an original board from a self-built device</td><td>47</td></tr>
+  <tr><td class="k">CONFIG_ENG_MAKER_MODE_RESERVED_GPIOS</td><td>GPIOs the Hardware page refuses</td><td>&quot;19,20,26-37,43,44&quot;</td></tr>
+  <tr class="group"><td colspan="3"><b>eng_i18n</b></td></tr>
+  <tr><td class="k">CONFIG_ENG_I18N_DEFAULT_LANGUAGE</td><td>Default language</td><td>&quot;en&quot;</td></tr>
+  <tr><td class="k">CONFIG_ENG_I18N_GERMAN</td><td>Built-in German translation</td><td>y</td></tr>
+  <tr><td class="k">CONFIG_ENG_I18N_MAX_FILE_KB</td><td>Largest language file (KiB)</td><td>64</td></tr>
+  <tr><td class="k">CONFIG_ENG_I18N_MAX_CATALOGS</td><td>Maximum number of built-in catalogs</td><td>16</td></tr>
+  <tr class="group"><td colspan="3"><b>eng_i2c</b></td></tr>
+  <tr><td class="k">CONFIG_ENG_I2C_SDA_GPIO</td><td>SDA GPIO</td><td>15</td></tr>
+  <tr><td class="k">CONFIG_ENG_I2C_SCL_GPIO</td><td>SCL GPIO</td><td>16</td></tr>
+  <tr><td class="k">CONFIG_ENG_I2C_INTERNAL_PULLUPS</td><td>Use the internal pull-up resistors</td><td>y</td></tr>
+  <tr class="group"><td colspan="3"><b>eng_log</b></td></tr>
+  <tr><td class="k">CONFIG_ENG_LOG_LINES</td><td>Lines kept in the device</td><td>300</td></tr>
+  <tr class="group"><td colspan="3"><b>eng_network</b></td></tr>
+  <tr><td class="k">CONFIG_ENG_NETWORK_AP_PASSWORD</td><td>Default setup access point password</td><td>&quot;&quot;</td></tr>
+  <tr><td class="k">CONFIG_ENG_NETWORK_AP_CHANNEL</td><td>Setup access point channel</td><td>1</td></tr>
+  <tr><td class="k">CONFIG_ENG_NETWORK_FALLBACK_DELAY_S</td><td>Seconds without Wi-Fi before the setup access point starts</td><td>30</td></tr>
+  <tr><td class="k">CONFIG_ENG_NETWORK_AP_KEEP_S</td><td>Seconds the setup access point stays on after connecting</td><td>120</td></tr>
+  <tr><td class="k">CONFIG_ENG_NETWORK_SNTP_SERVER</td><td>Default time server</td><td>&quot;pool.ntp.org&quot;</td></tr>
+  <tr class="group"><td colspan="3"><b>eng_ota</b></td></tr>
+  <tr><td class="k">CONFIG_ENG_OTA_URL</td><td>Update file on the server (&lt;project&gt;.json)</td><td>&quot;&quot;</td></tr>
+  <tr><td class="k">CONFIG_ENG_OTA_ROLLBACK</td><td>Rollback protection</td><td>y</td></tr>
+  <tr><td class="k">CONFIG_ENG_OTA_ALLOW_HTTP</td><td>Allow unencrypted HTTP update servers (trusted test network only)</td><td>n</td></tr>
+  <tr class="group"><td colspan="3"><b>eng_ota_web</b></td></tr>
+  <tr><td class="k">CONFIG_ENG_OTA_WEB_UPLOAD</td><td>Install firmware files from the browser</td><td>y</td></tr>
+  <tr class="group"><td colspan="3"><b>eng_rtc</b></td></tr>
+  <tr><td class="k">CONFIG_ENG_RTC_DS3231</td><td>DS3231 / DS3232 (0x68)</td><td></td></tr>
+  <tr><td class="k">CONFIG_ENG_RTC_PCF8563</td><td>PCF8563 / BM8563 (0x51)</td><td></td></tr>
+  <tr><td class="k">CONFIG_ENG_RTC_CUSTOM</td><td>Project driver (eng_rtc_set_driver)</td><td></td></tr>
+  <tr class="group"><td colspan="3"><b>eng_skins</b></td></tr>
+  <tr><td class="k">CONFIG_ENG_SKINS_DEFAULT</td><td>Default skin</td><td>&quot;default&quot;</td></tr>
+  <tr><td class="k">CONFIG_ENG_SKINS_DARK</td><td>Built-in dark skin</td><td>y</td></tr>
+  <tr class="group"><td colspan="3"><b>eng_status_led</b></td></tr>
+  <tr><td class="k">CONFIG_ENG_STATUS_LED_WS2812</td><td>WS2812 / WS2812B (RGB, addressable)</td><td></td></tr>
+  <tr><td class="k">CONFIG_ENG_STATUS_LED_SK6812_RGBW</td><td>SK6812 RGBW (addressable)</td><td></td></tr>
+  <tr><td class="k">CONFIG_ENG_STATUS_LED_GPIO_LED</td><td>Plain LED on a GPIO (one color, on/off)</td><td></td></tr>
+  <tr><td class="k">CONFIG_ENG_STATUS_LED_GPIO</td><td>GPIO</td><td>48</td></tr>
+  <tr><td class="k">CONFIG_ENG_STATUS_LED_COUNT</td><td>Number of LEDs in the chain (default)</td><td>1</td></tr>
+  <tr><td class="k">CONFIG_ENG_STATUS_LED_SYSTEM_PIXELS</td><td>LEDs that show the engine states (bit mask)</td><td>0x1</td></tr>
+  <tr><td class="k">CONFIG_ENG_STATUS_LED_ACTIVE_LOW</td><td>LED lights when the GPIO is low</td><td>n</td></tr>
+  <tr class="group"><td colspan="3"><b>eng_storage</b></td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_FLASH_PARTITION</td><td>Internal storage partition label</td><td>&quot;storage&quot;</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_FLASH_MOUNT</td><td>Internal storage mount point</td><td>&quot;/flash&quot;</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_FORMAT</td><td>Allow formatting (web interface and API)</td><td>y</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_LOCK_WARN_S</td><td>Log a warning when a task holds a medium longer than (s)</td><td>30</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_LOCK_RESTART_S</td><td>Restart when a medium is held without progress for (s), 0 = off</td><td>300</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD</td><td>SD card support</td><td>n</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_SDMMC_4BIT</td><td>4-bit SDMMC</td><td></td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_SDMMC_1BIT</td><td>1-bit SDMMC</td><td></td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_SPI</td><td>SPI</td><td></td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_FREQ_KHZ</td><td>Bus clock (kHz)</td><td>10000</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_MOUNT</td><td>SD card mount point</td><td>&quot;/sd&quot;</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_MAX_FILES</td><td>Maximum simultaneously open files</td><td>8</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_GPIO_CD</td><td>Card-detect GPIO (-1: none)</td><td>-1</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_CD_ACTIVE_HIGH</td><td>Card detect is high when a card is inserted</td><td>n</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_INTERNAL_PULLUPS</td><td>Enable internal pull-ups on the SDMMC lines</td><td>y</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_GPIO_CLK</td><td>SDMMC CLK GPIO</td><td>14</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_GPIO_CMD</td><td>SDMMC CMD GPIO</td><td>15</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_GPIO_D0</td><td>SDMMC D0 GPIO</td><td>2</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_GPIO_D1</td><td>SDMMC D1 GPIO</td><td>4</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_GPIO_D2</td><td>SDMMC D2 GPIO</td><td>5</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_GPIO_D3</td><td>SDMMC D3 GPIO</td><td>6</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_GPIO_MISO</td><td>SPI MISO GPIO</td><td>2</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_GPIO_MOSI</td><td>SPI MOSI GPIO</td><td>15</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_GPIO_SCLK</td><td>SPI CLK GPIO</td><td>14</td></tr>
+  <tr><td class="k">CONFIG_ENG_STORAGE_SD_GPIO_CS</td><td>SPI CS GPIO</td><td>6</td></tr>
+  <tr class="group"><td colspan="3"><b>eng_web</b></td></tr>
+  <tr><td class="k">CONFIG_ENG_WEB_PASSWORD</td><td>Default admin password</td><td>&quot;esp32engine&quot;</td></tr>
+  <tr><td class="k">CONFIG_ENG_WEB_NAV_TABS</td><td>Sections with tabs</td><td></td></tr>
+  <tr><td class="k">CONFIG_ENG_WEB_NAV_MENUS</td><td>Menus with submenus</td><td></td></tr>
+  <tr><td class="k">CONFIG_ENG_WEB_START_PAGE</td><td>Start page</td><td>&quot;&quot;</td></tr>
+  <tr><td class="k">CONFIG_ENG_WEB_FOOTER_COPYRIGHT</td><td>Copyright text</td><td>&quot;&quot;</td></tr>
+  <tr><td class="k">CONFIG_ENG_WEB_FOOTER_CONNECTION</td><td>Show connection state</td><td>y</td></tr>
+  <tr><td class="k">CONFIG_ENG_WEB_FOOTER_VERSION</td><td>Show firmware version</td><td>y</td></tr>
+  <tr><td class="k">CONFIG_ENG_WEB_HEADER_CLOCK</td><td>Clock in the header</td><td>y</td></tr>
+  <tr><td class="k">CONFIG_ENG_WEB_PORT</td><td>HTTP port</td><td>80</td></tr>
+  <tr><td class="k">CONFIG_ENG_WEB_MAX_ROUTES</td><td>Maximum number of HTTP routes</td><td>48</td></tr>
+  <tr><td class="k">CONFIG_ENG_WEB_MAX_PAGES</td><td>Maximum number of UI extensions</td><td>16</td></tr>
+  <tr><td class="k">CONFIG_ENG_WEB_MAX_SECTIONS</td><td>Maximum number of navigation sections</td><td>8</td></tr>
+  <tr><td class="k">CONFIG_ENG_WEB_MAX_SESSIONS</td><td>Maximum number of simultaneous logins</td><td>4</td></tr>
+  <tr><td class="k">CONFIG_ENG_WEB_STACK_SIZE</td><td>HTTP server task stack size</td><td>8192</td></tr>
+
+  </tbody>
+</table>
+
+<h2 class="chapter appendix">Appendix C – Settings index</h2>
+<p>Settings of the engine modules (NVS namespace = module name). Projects add their own.</p>
+<table class="compact">
+  <thead><tr><th>Module</th><th>Keys</th><th>Notes</th></tr></thead>
+  <tbody>
+  <tr><td class="k">system</td><td><code>name</code></td><td>Device name</td></tr>
+  <tr><td class="k">&lt;module&gt;</td><td><code>enabled</code></td><td>Module on/off (restart), modules with can_disable</td></tr>
+  <tr><td class="k">hardware</td><td><code>mode, active</code></td><td>Factory/maker, configuration active (hidden)</td></tr>
+  <tr><td class="k">network</td><td><code>ssid, password</code></td><td>Wi-Fi network</td></tr>
+  <tr><td class="k">network</td><td><code>ap_mode, ap_password, sntp</code></td><td>Advanced</td></tr>
+  <tr><td class="k">web</td><td><code>login, password, session_hours</code></td><td>Login</td></tr>
+  <tr><td class="k">i2c</td><td><code>sda, scl, pullups</code></td><td>Hardware</td></tr>
+  <tr><td class="k">storage</td><td><code>sd_bus, sd_khz, sd_cd, sd_cd_high, sd_pullups, sd_clk, sd_cmd, sd_d0–sd_d3, sd_miso, sd_mosi, sd_sclk, sd_cs</code></td><td>Hardware</td></tr>
+  <tr><td class="k">i18n</td><td><code>language</code></td><td>Device default language (hidden)</td></tr>
+  <tr><td class="k">ota</td><td><code>url, check</code></td><td>Updates</td></tr>
+  <tr><td class="k">led</td><td><code>brightness, normal</code></td><td>Status LED</td></tr>
+  <tr><td class="k">led</td><td><code>count, roles</code></td><td>Hidden, edited in the LED list</td></tr>
+  <tr><td class="k">led</td><td><code>type, gpio, active_low</code></td><td>Hardware</td></tr>
+  <tr><td class="k">rtc</td><td><code>fitted</code></td><td>Hardware</td></tr>
+  <tr><td class="k">log</td><td><code>enabled</code></td><td>Debug log (off by default)</td></tr>
+  </tbody>
+</table>
+
+<h2 class="chapter appendix">Appendix D – Glossary</h2>
+<table class="compact">
+  <tbody>
+  <tr><td class="k">Module</td><td>A component that registers an eng_module_t; it has a name, dependencies, a state and its own settings.</td></tr>
+  <tr><td class="k">Glue component</td><td>A small component that connects two modules (eng_&lt;a&gt;_&lt;b&gt;), so neither has to depend on the other.</td></tr>
+  <tr><td class="k">Setting</td><td>A value registered with the settings service, stored in NVS, shown in the web interface.</td></tr>
+  <tr><td class="k">Hardware setting</td><td>A setting flagged GPIO or HARDWARE; in maker mode it is set on the Hardware page.</td></tr>
+  <tr><td class="k">Factory mode</td><td>The device runs with the pins of its board file; hardware settings cannot be changed.</td></tr>
+  <tr><td class="k">Maker mode</td><td>Self-built devices: pins and hardware options are set in the browser before the hardware is used.</td></tr>
+  <tr><td class="k">Section, page</td><td>Navigation entry in the web interface (section) and a tab, settings card or header element inside it (page).</td></tr>
+  <tr><td class="k">Catalog</td><td>Translation table English → target language, built in or loaded from a language file.</td></tr>
+  <tr><td class="k">Skin</td><td>A set of CSS variables (and optional assets) that changes the look of the web interface.</td></tr>
+  <tr><td class="k">Update file</td><td>&lt;project&gt;.json on the server; describes the latest firmware for devices.</td></tr>
+  <tr><td class="k">Update generation</td><td>Number that marks firmware with the same partition table and bootloader settings; only images of the own generation are installed by update.</td></tr>
+  <tr><td class="k">Channel</td><td>Test (/test/) or release folder on the update server.</td></tr>
+  <tr><td class="k">Rollback</td><td>The bootloader starts the previous firmware when a new one is not confirmed as stable.</td></tr>
+  <tr><td class="k">System stable</td><td>State reached ENG_STABLE_DELAY_MS after a start without failures (ENG_EVENT_SYSTEM_STABLE).</td></tr>
+  <tr><td class="k">Medium</td><td>Internal memory (/flash, LittleFS) or SD card (/sd, FAT).</td></tr>
+  <tr><td class="k">Engine core</td><td>The CPU core all engine tasks run on (default core 0).</td></tr>
+  <tr><td class="k">Layer</td><td>Entry of the status LED: source, priority, pattern, colour and pixels.</td></tr>
+  </tbody>
+</table>

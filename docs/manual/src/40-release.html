@@ -1,0 +1,170 @@
+<!-- SPDX-FileCopyrightText: 2026 Thomas Stoll
+     SPDX-License-Identifier: Apache-2.0 -->
+<section class="part-page">
+  <h1 class="part-title">Part IV – Building and releasing</h1>
+  <p>Board files, the way from a build to an update on the server, the tests and the rules every change follows.</p>
+</section>
+
+<h2 class="chapter">Boards</h2>
+<p>A board folder holds the hardware settings of one board: chip, flash, PSRAM, CPU clock, partition table and the
+default pins of SD card, status LED and I²C. The project picks its board in the top-level <code>CMakeLists.txt</code>;
+its own <code>sdkconfig.defaults</code> then only holds project settings and overrides the board where needed.</p>
+<table>
+  <thead><tr><th>Folder</th><th>Hardware</th></tr></thead>
+  <tbody>
+  <tr><td class="k">ebctester</td><td>EBCTester board: ESP32-S3-WROOM-1U-N16R8 (16 MB flash, 8 MB octal PSRAM), SD card 4-bit, 2 × WS2812B on GPIO 48, DS3231 on I²C 15/16</td></tr>
+  <tr><td class="k">esp32s3-4mb</td><td>Any ESP32-S3 module with 4 MB flash, no extras</td></tr>
+  <tr><td class="k">esp32s3-n16r8</td><td>Any ESP32-S3 module with 16 MB flash and 8 MB octal PSRAM (e.g. ESP32-S3-DevKitC-1 N16R8), no extras; the project sets its pins</td></tr>
+  </tbody>
+</table>
+<pre>set(ENG_DIR "${CMAKE_CURRENT_LIST_DIR}/external/esp32-engine")
+set(BOARD "ebctester" CACHE STRING "Board folder in esp32-engine/boards")
+set(SDKCONFIG_DEFAULTS "${ENG_DIR}/boards/${BOARD}/sdkconfig.defaults;sdkconfig.defaults")
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)</pre>
+<p>Copy the board's partition table (<code>partitions_16mb.csv</code> or <code>partitions_4mb.csv</code>) into the project
+folder; the board file refers to it by name, so a project can change it. The 4 MB layout:</p>
+<pre>nvs,      data, nvs,      0x9000,   0x6000
+otadata,  data, ota,      0xf000,   0x2000
+phy_init, data, phy,      0x11000,  0x1000
+ota_0,    app,  ota_0,    0x20000,  0x180000
+ota_1,    app,  ota_1,    0x1a0000, 0x180000
+storage,  data, littlefs, 0x320000, 0xe0000</pre>
+<div class="warn"><b>Changing the board</b>Defaults only fill options that <code>sdkconfig</code> does not contain yet. After
+changing the board delete <code>sdkconfig</code> (and run <code>idf.py fullclean</code>), then build and flash over USB:
+chip, flash and partition settings change the bootloader and the partition table. For devices in the field this is a
+new update generation (see <a href="#ref:Update generations">Update generations</a>).</div>
+<p><b>New board:</b> copy a folder, adjust it and add a line to the table in <code>boards/README.md</code>.</p>
+
+<h2 class="chapter">Releasing firmware</h2>
+<h3>Version numbers</h3>
+<p>The project version is <code>PROJECT_VER</code> in the top-level <code>CMakeLists.txt</code>
+(<code>MAJOR.MINOR.PATCH</code>). With <code>tools/auto_version.cmake</code> every local build that produces a changed
+firmware gets the next PATCH number:</p>
+<ul>
+  <li>A fingerprint covers the project sources, <code>CMakeLists.txt</code> (without the version line), <code>sdkconfig</code> and the engine (components and boards, also a working copy from <code>ESP32_ENGINE_DIR</code>).</li>
+  <li>Same fingerprint as the last successful build: the version stays. Only a successful build writes the new version into <code>CMakeLists.txt</code> (state in <code>.eng_build_state</code>, not committed).</li>
+  <li>A version set by hand is used as it is. In CI (<code>GITHUB_ACTIONS</code> or <code>CI</code> set) or with <code>-DENG_AUTO_VERSION=OFF</code> nothing is counted.</li>
+</ul>
+<h3>Publishing with publish_firmware.cmake</h3>
+<p><code>tools/publish_firmware.cmake</code> publishes a built firmware: <code>&lt;project&gt;-&lt;version&gt;.bin</code>, the update
+file <code>&lt;project&gt;.json</code> and the copy <code>&lt;project&gt;-g&lt;generation&gt;.json</code>, either over SFTP to the update
+server or into a local folder.</p>
+<table class="compact">
+  <thead><tr><th>Command</th><th>Effect</th></tr></thead>
+  <tbody>
+  <tr><td><code>cmake -DBUILD_DIR=build -P &lt;engine&gt;/tools/publish_firmware.cmake</code></td><td>Test channel on the server (default): <code>&lt;dir&gt;/test</code></td></tr>
+  <tr><td><code>… -DCHANNEL=release</code></td><td>Release channel: <code>&lt;dir&gt;</code> (used by GitHub Actions)</td></tr>
+  <tr><td><code>… -DDESTINATION_DIR=D:/updates</code></td><td>Local folder instead of the server</td></tr>
+  <tr><td><code>… -DRUN_BUILD=ON</code></td><td>Build first, then publish (one command, e.g. a VS Code button)</td></tr>
+  <tr><td><code>… -DACTION=list</code></td><td>Show the server folder (to check the settings)</td></tr>
+  <tr><td><code>-DNOTES="text"</code>, <code>-DCONFIG=&lt;file&gt;</code>, <code>-DPREVIOUS_MANIFEST=&lt;file&gt;</code></td><td>Release notes; settings file (default <code>ota_publish.cmake</code>); update file of the last release for the generation check</td></tr>
+  </tbody>
+</table>
+<p>Server settings come from <code>ota_publish.cmake</code> in the project folder (copy
+<code>examples/minimal/ota_publish.cmake.example</code>): <code>OTA_SFTP_HOST</code>, <code>OTA_SFTP_USER</code>,
+<code>OTA_SFTP_PORT</code> (22), <code>OTA_SFTP_DIR</code>, <code>OTA_SFTP_KEY</code> and <code>OTA_PUBLIC_URL</code>. Environment
+variables of the same name override it (for CI secrets). The <code>sftp</code> program of OpenSSH is required (Windows:
+Settings → Apps → Optional features → OpenSSH Client).</p>
+<div class="warn"><b>Never commit</b> <code>ota_publish.cmake</code>, keys or other credentials.</div>
+<ul>
+  <li>A published version is never replaced with different content: raise <code>PROJECT_VER</code> for every upload.</li>
+  <li>Files are uploaded as <code>.part</code> and renamed; the <code>.json</code> file is written last, so devices never see it before its firmware.</li>
+  <li>Publishing stops when the layout fingerprint changed but the update generation did not.</li>
+</ul>
+<h3>GitHub Actions</h3>
+<p><code>tools/github/firmware.yml</code> builds the project on every push and pull request. When <code>main</code> has a
+<code>PROJECT_VER</code> without a GitHub release, it</p>
+<ol>
+  <li>creates release <code>v&lt;version&gt;</code> with <code>&lt;project&gt;-&lt;version&gt;.bin</code> (update),
+    <code>&lt;project&gt;-&lt;version&gt;-full-install.bin</code> (complete installation at 0x0) and <code>&lt;project&gt;.json</code>,</li>
+  <li>publishes the same files to the update server (release channel) with <code>publish_firmware.cmake</code>.</li>
+</ol>
+<p>So every release matches exactly one update; pushes without a new version only build. Before publishing, the build
+fetches <code>&lt;project&gt;.json</code> of the latest release and checks the update generation – also in pull requests.</p>
+<p><b>Setup:</b> engine as submodule in <code>external/esp32-engine</code>; copy <code>firmware.yml</code> to
+<code>.github/workflows/</code>; under Repository → Settings → Secrets and variables → Actions create:</p>
+<table class="compact">
+  <thead><tr><th>Name</th><th>Kind</th><th>Value</th></tr></thead>
+  <tbody>
+  <tr><td class="k">OTA_SFTP_PRIVATE_KEY</td><td>secret</td><td>Private SSH key (the whole file)</td></tr>
+  <tr><td class="k">OTA_SFTP_KNOWN_HOSTS</td><td>secret</td><td>Line(s) from <code>ssh-keyscan &lt;host&gt;</code></td></tr>
+  <tr><td class="k">OTA_SFTP_HOST, OTA_SFTP_USER</td><td>secret</td><td>Server and user name</td></tr>
+  <tr><td class="k">OTA_SFTP_REMOTE_DIR</td><td>secret</td><td>Folder of the web site on the server</td></tr>
+  <tr><td class="k">OTA_SFTP_PORT</td><td>secret, optional</td><td>Default 22</td></tr>
+  <tr><td class="k">OTA_PUBLIC_URL</td><td>variable, optional</td><td>Web address of that folder, for the final check</td></tr>
+  </tbody>
+</table>
+<h3>Typical flow</h3>
+<ol>
+  <li>Develop and build locally; the PATCH number counts up by itself.</li>
+  <li>Publish to the test channel and install on a test device (its <code>ota.url</code> points to <code>/test/</code>).</li>
+  <li>Set the release version (e.g. MINOR up), add a <code>CHANGELOG.md</code> entry, merge to <code>main</code>.</li>
+  <li>GitHub Actions creates the release and publishes it to the release channel; devices find it with their next check.</li>
+</ol>
+<div class="tip"><b>Local builds</b>Local builds are for the test channel. Release firmware comes from GitHub Actions,
+so the published image matches the tagged source.</div>
+
+<h2 class="chapter">Testing</h2>
+<h3>Host tests</h3>
+<p><code>tests/host</code> tests the platform-independent parts on the development PC, without ESP-IDF:</p>
+<table class="compact">
+  <tbody>
+  <tr><td class="k">core_logic</td><td>Dependency ordering, setting validation (eng_core)</td></tr>
+  <tr><td class="k">pins</td><td>Pin lists and reserved GPIOs (eng_pins)</td></tr>
+  <tr><td class="k">storage_path</td><td>Path validation, URL decoding (eng_storage)</td></tr>
+  <tr><td class="k">i18n_code</td><td>Language codes (eng_i18n)</td></tr>
+  <tr><td class="k">ota_policy</td><td>Versions, URLs, update file, generations (eng_ota)</td></tr>
+  <tr><td class="k">led_logic</td><td>Layers, priorities, patterns (eng_status_led)</td></tr>
+  <tr><td class="k">rtc_codec</td><td>Date arithmetic and BCD (eng_rtc)</td></tr>
+  </tbody>
+</table>
+<pre>cmake -S tests/host -B tests/host/build
+cmake --build tests/host/build
+ctest --test-dir tests/host/build --output-on-failure</pre>
+<p>On Windows use a Developer PowerShell (MSVC) or MinGW. The OTA test needs cJSON: it uses the copy in
+<code>examples/minimal/managed_components</code> (present after building the example), downloads it, or takes
+<code>-DCJSON_DIR=&lt;folder&gt;</code>.</p>
+<p>Put new logic that does not need hardware into its own source file (like <code>eng_ota_policy.c</code> or
+<code>eng_led_logic.c</code>) and add a host test for it.</p>
+<h3>Other checks</h3>
+<ul>
+  <li><code>python tools/check_i18n.py</code>: no missing German texts (see <a href="#ref:Translations">Translations</a>).</li>
+  <li><code>examples/minimal</code> builds with <code>idf.py build</code> without warnings.</li>
+  <li>On hardware: start with empty flash (setup access point), connect, change settings, update to a newer test version and back (rollback), switch the maker mode, remove the SD card while files are open.</li>
+</ul>
+<div class="note"><b>No automatic flashing</b>Scripts and tools never flash hardware on their own; flashing and
+hardware tests are started by a person.</div>
+
+<h2 class="chapter">Rules and conventions</h2>
+<h3>Module rules</h3>
+<p>Every engine module follows these rules (<code>docs/ARCHITECTURE.md</code>). They are a good guide for project
+modules as well.</p>
+<table>
+  <tbody>
+  <tr><td class="k">Name</td><td>Component <code>eng_&lt;name&gt;</code>, module name <code>&lt;name&gt;</code> (max. 15 characters, used as NVS namespace)</td></tr>
+  <tr><td class="k">Layout</td><td><code>include/eng_&lt;name&gt;.h</code>, <code>src/</code>, <code>Kconfig</code>, <code>web/</code>, <code>README.md</code>, <code>CMakeLists.txt</code></td></tr>
+  <tr><td class="k">API prefix</td><td><code>eng_&lt;name&gt;_…</code> for functions, <code>ENG_&lt;NAME&gt;_…</code> for macros and Kconfig</td></tr>
+  <tr><td class="k">Registration</td><td>Exactly one <code>eng_module_t</code>, <code>ENG_MODULE_REGISTER</code>, component built with <code>WHOLE_ARCHIVE</code></td></tr>
+  <tr><td class="k">Kconfig tracking</td><td><code>CMakeLists.txt</code> adds its <code>Kconfig</code> to <code>CMAKE_CONFIGURE_DEPENDS</code></td></tr>
+  <tr><td class="k">Settings</td><td>Only through the settings service, defaults from Kconfig; never NVS directly</td></tr>
+  <tr><td class="k">GPIOs</td><td>Every pin and hardware option is a setting flagged GPIO or HARDWARE; a module that drives pins sets <code>hardware = true</code> or checks <code>eng_hw_active()</code></td></tr>
+  <tr><td class="k">Coupling</td><td>Only events, settings or the public API of a declared dependency; optional integrations in a glue component <code>eng_&lt;a&gt;_&lt;b&gt;</code></td></tr>
+  <tr><td class="k">Failure</td><td>Return an error from init/start; never abort the system for a non-fatal problem</td></tr>
+  <tr><td class="k">UI text</td><td>English only, German entry for every visible text, status values are single words or numbers, C texts for the UI marked with <code>ENG_TEXT()</code></td></tr>
+  <tr><td class="k">Blocking</td><td>Event handlers and <code>describe</code> never block</td></tr>
+  <tr><td class="k">Tasks</td><td>Created with <code>eng_task_create()</code> (engine core)</td></tr>
+  <tr><td class="k">Language</td><td>Code, comments and docs in English</td></tr>
+  </tbody>
+</table>
+<h3>Engine versions and compatibility</h3>
+<ul>
+  <li>The engine version is <code>ENG_VERSION</code> in <code>eng_version.h</code>; a release raises it together with its <code>CHANGELOG.md</code> entry and the tag <code>v&lt;version&gt;</code>.</li>
+  <li>Additions to the public API are fine; removals or behaviour changes need a new MAJOR version and a migration note in <code>CHANGELOG.md</code>.</li>
+  <li>Projects pin the engine through the submodule commit; updating the engine is a deliberate step (<code>git submodule update --remote</code>, build, test).</li>
+</ul>
+<h3>Git</h3>
+<ul>
+  <li>Never commit <code>sdkconfig</code>, build output, <code>ota_publish.cmake</code>, keys or other credentials.</li>
+  <li>Show the commit message and file list and wait for confirmation before committing; never force-push.</li>
+  <li>Toolchain: ESP-IDF only (currently v6.0.1); no PlatformIO, no Arduino layer.</li>
+</ul>

@@ -1,0 +1,303 @@
+<!-- SPDX-FileCopyrightText: 2026 Thomas Stoll
+     SPDX-License-Identifier: Apache-2.0 -->
+<section class="part-page">
+  <h1 class="part-title">Part I – Concepts</h1>
+  <p>What ESP32 Engine is, how to try it, how a project is set up on top of it, and the architecture that every
+    module follows.</p>
+</section>
+
+<h2 class="chapter">Introduction</h2>
+
+<h3>What ESP32 Engine is</h3>
+<p>ESP32 Engine is a collection of ESP-IDF components that an ESP32 project starts from. It provides the
+infrastructure that nearly every connected device needs – Wi-Fi with a setup access point, a web interface with
+login, settings, firmware updates, internal storage and an SD card, languages, designs, status LEDs, a real-time
+clock and a debug log – so that a project only contains its own application logic.</p>
+<p>All of it follows one concept: every function is a <b>module</b> with the same lifecycle, the same settings
+mechanism, the same events, the same folder layout and naming. Modules are selected per project, can be switched
+off at run time, and new modules can be added without breaking existing projects.</p>
+
+<h3>Why the engine exists</h3>
+<div class="quote"><p>Every ESP32 project needs the same foundation: Wi-Fi with a setup access point, a web
+interface with login, settings, firmware updates, an SD card, languages, status LEDs and a clock. In EBCTester
+version 2 these parts grew inside the project and two helper packages. For my next projects I did not want to
+start from scratch again, so I moved this foundation into ESP32 Engine, a separate set of reusable modules. A
+project now contains only what is specific to it; everything else comes from the engine and improves for all
+projects at once.</p><p class="sig">– Thomas Stoll</p></div>
+<p>The first project built on the engine is <b>EBCTester V3</b>, a controller for ZKE battery testers. It is used
+as a real-world example throughout this manual.</p>
+
+<h3>Goals</h3>
+<ol>
+  <li><b>One concept for everything.</b> Every module follows the same contract. There are no special cases.</li>
+  <li><b>Modules are optional.</b> A project selects modules by listing them in <code>REQUIRES</code>. A module that is not listed is not compiled. A module that is compiled can additionally be switched off at run time.</li>
+  <li><b>No hidden coupling.</b> Modules talk to each other only through events, through the settings service, or through the public API of a dependency they declare. Optional integrations live in separate glue components.</li>
+  <li><b>Extensible without breaking projects.</b> New modules, settings and events are additions. Existing APIs keep working. Projects pin a release and update deliberately.</li>
+</ol>
+
+<h3>Toolchain and requirements</h3>
+<ul>
+  <li><b>ESP-IDF 6.0.1</b>, built with <code>idf.py</code> (VS Code with the ESP-IDF extension or an ESP-IDF terminal). No PlatformIO, no Arduino layer.</li>
+  <li>Reference chip: ESP32-S3. Boards with 4 MB and 16 MB flash are provided (see <a href="#ref:Boards">Boards</a>).</li>
+  <li>Managed components (resolved automatically): <code>espressif/cjson</code>, <code>joltwallet/littlefs</code> (storage).</li>
+  <li>Language: C. Project code may also be C++ (EBCTester uses C++ for its larger modules).</li>
+</ul>
+
+<h3>Module overview</h3>
+<table>
+  <thead><tr><th>Component</th><th>Module</th><th>Purpose</th><th>Requires</th></tr></thead>
+  <tbody>
+  <tr><td class="k"><code>eng_core</code></td><td>–</td><td>Module registry, settings, events, status, system, maker mode</td><td>always</td></tr>
+  <tr><td class="k"><code>eng_network</code></td><td>network</td><td>Wi-Fi station, setup access point, SNTP</td><td>core</td></tr>
+  <tr><td class="k"><code>eng_web</code></td><td>web</td><td>HTTP server, login, base web interface, extension API</td><td>core</td></tr>
+  <tr><td class="k"><code>eng_storage</code></td><td>storage</td><td>Internal memory (LittleFS), optional SD card, resource lookup</td><td>core</td></tr>
+  <tr><td class="k"><code>eng_storage_web</code></td><td>storage_web</td><td>File manager page (glue)</td><td>storage, web</td></tr>
+  <tr><td class="k"><code>eng_i18n</code></td><td>i18n</td><td>Languages: English base, German built in</td><td>core, web</td></tr>
+  <tr><td class="k"><code>eng_i18n_storage</code></td><td>–</td><td>Language files from storage (glue)</td><td>i18n, storage</td></tr>
+  <tr><td class="k"><code>eng_skins</code></td><td>skins</td><td>Designs of the web interface</td><td>web</td></tr>
+  <tr><td class="k"><code>eng_skins_storage</code></td><td>–</td><td>Skin folders from storage (glue)</td><td>skins, storage</td></tr>
+  <tr><td class="k"><code>eng_ota</code></td><td>ota</td><td>Firmware updates, rollback, update generations</td><td>core</td></tr>
+  <tr><td class="k"><code>eng_ota_web</code></td><td>ota_web</td><td>Update page (glue)</td><td>ota, web</td></tr>
+  <tr><td class="k"><code>eng_status_led</code></td><td>led</td><td>Status LED with layers and roles</td><td>core</td></tr>
+  <tr><td class="k"><code>eng_status_led_web</code></td><td>led_web</td><td>LED list in the settings (glue)</td><td>led, web</td></tr>
+  <tr><td class="k"><code>eng_rtc</code></td><td>rtc</td><td>Real-time clock chip</td><td>core, i2c</td></tr>
+  <tr><td class="k"><code>eng_log</code></td><td>log</td><td>Debug log page</td><td>web</td></tr>
+  <tr><td class="k"><code>eng_i2c</code></td><td>– (library)</td><td>Shared I²C bus of the board</td><td>core</td></tr>
+  </tbody>
+</table>
+
+<h3>License</h3>
+<p>ESP32 Engine is licensed under the Apache License 2.0. Third-party components (ESP-IDF, cJSON, LittleFS)
+keep their own licenses.</p>
+
+<h2 class="chapter">Getting started</h2>
+
+<h3>Building the example</h3>
+<p>The repository contains a complete example project, <code>examples/minimal</code>. It uses every engine module
+plus a small project module "demo" with its own web section.</p>
+<pre>cd examples\minimal
+idf.py build flash monitor</pre>
+<p>The example is set up for the EBCTester board (board <code>ebctester</code>: 16 MB flash, 8 MB PSRAM, SD card,
+LEDs, RTC). For a plain ESP32-S3 with 4 MB flash:</p>
+<pre>idf.py -DBOARD=esp32s3-4mb reconfigure
+idf.py build flash monitor</pre>
+<p>After changing the board, delete <code>sdkconfig</code> once (<code>idf.py fullclean</code>) so the new defaults
+apply, and flash over USB.</p>
+
+<h3>First start</h3>
+<ol class="steps">
+  <li>The device opens the setup access point <code>Engine Minimal-XXXX</code> (device name plus the last four hex digits of the device ID). The example sets the access-point password <code>engminimal</code>; without a password in sdkconfig one is generated and printed on the serial console (<code>Wi-Fi password: …</code>).</li>
+  <li>Connect to it and open <code>http://192.168.4.1</code>.</li>
+  <li>Log in with the admin password – the engine default is <code>esp32engine</code> (<code>CONFIG_ENG_WEB_PASSWORD</code>).</li>
+  <li>Enter your Wi-Fi network under <span class="ui">Settings → Network</span> and change the admin password under <span class="ui">Settings → Web interface</span>.</li>
+</ol>
+
+<h3>What you see</h3>
+<ul>
+  <li>The project section <span class="ui">Demo</span> with the pages <span class="ui">Live</span> and <span class="ui">About</span> (from <code>demo_web.c</code>).</li>
+  <li><span class="ui">Administration</span> with <span class="ui">Overview</span> (one card per module), <span class="ui">Settings</span> (generated from all registered settings, including the demo's <i>Greeting</i> and <i>Tick interval</i>), <span class="ui">Files</span>, <span class="ui">Update</span>, <span class="ui">System</span> and – when the debug log is switched on – <span class="ui">Debug</span>.</li>
+  <li>The demo module's status (<i>Ticks</i>, <i>Interval</i>) on the Overview, and its <i>Enabled</i> switch in the settings, without any web code in <code>demo_module.c</code>.</li>
+</ul>
+<p>Every component is optional: remove it from <code>main/CMakeLists.txt</code> and the rest keeps working (glue
+components need both of their modules).</p>
+
+<h2 class="chapter">Creating a project</h2>
+
+<h3>Adding the engine as a submodule</h3>
+<pre>git submodule add https://github.com/Gemelon/ESP32-Engine.git external/esp32-engine
+git -C external/esp32-engine checkout v0.4.0</pre>
+<p>The project records the exact engine commit. Update it deliberately (<code>git submodule update --remote</code>,
+review the changes and the CHANGELOG, then commit the new submodule commit).</p>
+
+<h3>Top-level CMakeLists.txt</h3>
+<p>The complete pattern, as used by EBCTester:</p>
+<pre>cmake_minimum_required(VERSION 3.22)
+
+set(PROJECT_VER "1.0.0")
+set(ENG_OTA_GENERATION 1)                                   # optional, default 1
+set(ENG_OTA_INSTALL_URL "https://example.github.io/my_project/")  # optional
+
+# Which engine is built: -DENG_DIR, then $ENV{ESP32_ENGINE_DIR}, then the submodule
+if(NOT ENG_DIR)
+    if(DEFINED ENV{ESP32_ENGINE_DIR} AND NOT "$ENV{ESP32_ENGINE_DIR}" STREQUAL "")
+        file(TO_CMAKE_PATH "$ENV{ESP32_ENGINE_DIR}" ENG_DIR)
+    else()
+        set(ENG_DIR "${CMAKE_CURRENT_LIST_DIR}/external/esp32-engine")
+    endif()
+endif()
+message(STATUS "ESP32 Engine: ${ENG_DIR}")
+set(EXTRA_COMPONENT_DIRS "${ENG_DIR}/components")
+
+set(BOARD "ebctester" CACHE STRING "Board folder in esp32-engine/boards")
+set(SDKCONFIG_DEFAULTS "${ENG_DIR}/boards/${BOARD}/sdkconfig.defaults;sdkconfig.defaults")
+
+include("${ENG_DIR}/tools/auto_version.cmake")             # optional build number
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+idf_build_set_property(MINIMAL_BUILD ON)
+project(my_project)
+eng_auto_version_finish()</pre>
+<ul>
+  <li><code>EXTRA_COMPONENT_DIRS</code> makes the engine components available; only the ones listed in <code>REQUIRES</code> are built.</li>
+  <li><code>MINIMAL_BUILD</code> builds only the components that <code>main</code> needs, directly or indirectly.</li>
+  <li>The project name in <code>project()</code> is also the name of the update file (<code>&lt;project&gt;.json</code>) and of the published images.</li>
+  <li><code>PROJECT_VER</code> must be <code>MAJOR.MINOR.PATCH</code>; it is the firmware version used by updates.</li>
+</ul>
+
+<h3>Selecting modules in main/CMakeLists.txt</h3>
+<pre>idf_component_register(
+    SRCS "main.c" "my_module.c"
+    INCLUDE_DIRS "."
+    REQUIRES eng_core eng_network eng_web eng_storage eng_storage_web
+             eng_i18n eng_i18n_storage eng_skins eng_skins_storage
+             eng_ota eng_ota_web eng_status_led eng_status_led_web eng_rtc eng_log
+    EMBED_FILES "web/my_page.html" "web/my_page.js"
+    EMBED_TXTFILES "i18n/my_de.json"
+    WHOLE_ARCHIVE)</pre>
+<p><code>WHOLE_ARCHIVE</code> is required for every component that registers a module: the registration runs in a
+constructor before <code>app_main</code>, and without it the linker would drop the module.</p>
+
+<h3>main.c</h3>
+<pre>#include "eng_core.h"
+
+void app_main(void)
+{
+    ESP_ERROR_CHECK(eng_start());   /* starts every module in dependency order */
+}</pre>
+<p>All application code goes into modules (see <a href="#ref:Modules">Modules</a>). <code>app_main</code> stays this
+small; EBCTester's <code>main.c</code> is exactly this.</p>
+
+<h3>Project settings in sdkconfig.defaults</h3>
+<p>Chip, flash, PSRAM, partition table and board pins come from the board file. The project's
+<code>sdkconfig.defaults</code> contains only project settings, for example (EBCTester):</p>
+<pre>CONFIG_ENG_DEVICE_NAME="EBCTester"
+CONFIG_ENG_NETWORK_AP_PASSWORD="ebctester"
+CONFIG_ENG_WEB_PASSWORD="ebctester"
+CONFIG_ENG_WEB_FOOTER_COPYRIGHT="© 2026 Thomas Stoll"
+CONFIG_ENG_WEB_START_PAGE="dashboard"
+CONFIG_ENG_WEB_MAX_ROUTES=96
+CONFIG_ENG_WEB_MAX_PAGES=32
+CONFIG_ENG_OTA_URL="https://ebctester.gemelon.de/EBCTester.json"
+CONFIG_ENG_SKINS_DEFAULT="ebctester"
+CONFIG_ENG_MAKER_MODE=y
+
+# required by eng_web: cookies and the CSRF header
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=512
+
+# long UTF-8 file names on the SD card
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_API_ENCODING_UTF_8=y</pre>
+<div class="note"><b>Note</b>Defaults only fill options that <code>sdkconfig</code> does not contain yet. After
+changing <code>sdkconfig.defaults</code> or the board, run <code>idf.py menuconfig</code> or delete
+<code>sdkconfig</code> once. <code>sdkconfig</code> itself is generated and not committed.</div>
+
+<h3>Developing the engine and a project together</h3>
+<p>Set the environment variable <code>ESP32_ENGINE_DIR</code> to an engine working copy. Every build of the project
+then uses that copy directly, including uncommitted changes; <code>idf.py build</code> prints
+<code>ESP32 Engine: &lt;path&gt;</code>. After setting or removing the variable, run <code>idf.py reconfigure</code>
+once. CI does not set it and always builds the submodule version.</p>
+<pre>setx ESP32_ENGINE_DIR "D:\Projekte\ESP32-Engine"</pre>
+
+<h3>Automatic build number</h3>
+<p><code>tools/auto_version.cmake</code> gives every local build that produces a changed firmware the next PATCH
+version and writes it into <code>set(PROJECT_VER …)</code> – but only after the build succeeded. Rules:</p>
+<ul>
+  <li>A fingerprint covers the project sources, <code>CMakeLists.txt</code> (without the version line), <code>sdkconfig</code> and the engine (components and boards), also an engine working copy with uncommitted changes.</li>
+  <li>Same fingerprint as the last successful build: the version stays. A failed build keeps the number for the next attempt. The state is kept in <code>.eng_build_state</code> (not committed).</li>
+  <li>A version set by hand is used as it is; raise MAJOR or MINOR by hand.</li>
+  <li>Never counts in CI (<code>GITHUB_ACTIONS</code> or <code>CI</code> set) or with <code>-DENG_AUTO_VERSION=OFF</code>.</li>
+</ul>
+
+<h3>Project layout</h3>
+<pre>my_project/
+├─ CMakeLists.txt
+├─ sdkconfig.defaults
+├─ partitions_16mb.csv          copied from the board folder
+├─ main/
+│  ├─ CMakeLists.txt            module selection
+│  ├─ main.c                    eng_start()
+│  ├─ my_module.c               project modules
+│  ├─ web/                      page HTML and JS
+│  └─ i18n/my_de.json           German texts of the project
+├─ components/                  larger project modules as components
+├─ external/esp32-engine/       submodule
+└─ .github/workflows/firmware.yml   copied from tools/github</pre>
+
+<h2 class="chapter">Architecture</h2>
+
+<h3>The central component: eng_core</h3>
+<p><code>eng_core</code> is not a feature. It is the infrastructure that treats all modules equally: module
+registry and lifecycle, the settings service, events, status reporting, system actions, tasks and the maker
+mode. Nothing in it knows about Wi-Fi, HTTP, OTA or SD cards.</p>
+
+<h3>Module lifecycle</h3>
+<p><code>eng_start()</code>, called once from <code>app_main</code>:</p>
+<ol>
+  <li>initialises NVS and the default event loop,</li>
+  <li>orders all registered modules so that every dependency comes first,</li>
+  <li>marks modules with a missing or cyclic dependency (or a duplicate name) as <code>UNAVAILABLE</code>,</li>
+  <li>registers the automatic <code>enabled</code> setting of modules with <code>can_disable</code> and calls <code>init</code> of every module in that order (settings are loaded from NVS as soon as they are registered),</li>
+  <li>calls <code>start</code> of every module that is enabled and whose dependencies are running,</li>
+  <li>after <code>CONFIG_ENG_STABLE_DELAY_MS</code> (default 10 s) posts <code>ENG_EVENT_SYSTEM_STABLE</code>.</li>
+</ol>
+<table>
+  <thead><tr><th>State</th><th>Meaning</th></tr></thead>
+  <tbody>
+  <tr><td class="k">REGISTERED</td><td>Known, not processed yet.</td></tr>
+  <tr><td class="k">UNAVAILABLE</td><td>Missing or cyclic dependency, or duplicate name.</td></tr>
+  <tr><td class="k">INITIALIZED</td><td><code>init</code> done, waiting for <code>start</code>.</td></tr>
+  <tr><td class="k">RUNNING</td><td>Started successfully.</td></tr>
+  <tr><td class="k">DISABLED</td><td>Switched off by its <code>enabled</code> setting.</td></tr>
+  <tr><td class="k">BLOCKED</td><td>A dependency is not running.</td></tr>
+  <tr><td class="k">FAILED</td><td><code>init</code> or <code>start</code> returned an error. Modules that depend on it become BLOCKED; all others keep running.</td></tr>
+  <tr><td class="k">WAITING</td><td>Hardware module in the maker mode before the hardware is set up.</td></tr>
+  <tr><td class="k">STOPPED</td><td>Stopped by <code>stop</code>.</td></tr>
+  </tbody>
+</table>
+<p>The web Overview shows every module with its state, error and the items of its <code>describe</code>
+callback.</p>
+
+<h3>Communication between modules</h3>
+<p>Modules never call each other directly unless the caller declares the callee in <code>depends</code> and in its
+<code>CMakeLists.txt</code>. Everything else goes through:</p>
+<ul>
+  <li><b>Events</b> on the default event loop (see <a href="#ref:Events">Events</a>). Example: <code>eng_ota</code> confirms a new firmware on <code>ENG_EVENT_SYSTEM_STABLE</code>; the status LED shows update progress by listening to <code>ENG_OTA_EVENT</code> – OTA does not know that LEDs exist.</li>
+  <li><b>The settings service</b>: a module's settings appear on the web settings page without the module depending on the web module.</li>
+  <li><b>Status</b>: the <code>describe</code> callback reports key/value items for any user interface.</li>
+</ul>
+
+<h3>Glue components</h3>
+<p>ESP-IDF resolves <code>REQUIRES</code> before Kconfig is known, so a dependency cannot be made conditional.
+Anything that needs two modules at once – a dedicated web page for OTA, the file manager for storage – therefore
+lives in a small glue component (<code>eng_&lt;a&gt;_&lt;b&gt;</code>) that requires both. A project adds it when it
+uses both modules. The same pattern is recommended for projects: EBCTester keeps its tester logic
+(<code>tester</code>) and its web pages (<code>tester_web</code>) in separate modules.</p>
+
+<h3>Repository layout</h3>
+<pre>esp32-engine/
+├─ components/     eng_core, eng_network, eng_web, eng_storage, ... (one folder per component)
+├─ examples/       minimal (all modules + demo), skins/ocean (example skin)
+├─ boards/         board files: sdkconfig.defaults and partition tables
+├─ docs/           ARCHITECTURE.md, this manual (docs/manual)
+├─ tests/host/     host tests for platform-independent logic
+└─ tools/          check_i18n.py, publish_firmware.cmake, auto_version.cmake, github/</pre>
+
+<h3>Tasks and CPU cores</h3>
+<p>On dual-core chips the engine keeps its work on one core, chosen in menuconfig → ESP32 Engine: core → CPU core
+for engine tasks (<code>CONFIG_ENG_TASK_CORE</code>, default core 0). Every engine task (web server, updates,
+storage, status LED, clock, restart) is created with <code>eng_task_create()</code>, and the HTTP server runs on
+the same core. Wi-Fi, the TCP/IP stack, the default event loop and <code>esp_timer</code> run on core 0 as well.
+Core 1 therefore stays free for time-critical project work:</p>
+<ul>
+  <li>Pin such a task to the other core with <code>xTaskCreatePinnedToCore()</code> and give it a priority above the engine tasks (they use 2 to 5).</li>
+  <li>Keep everything else of the project (network servers, user interface, slow hardware) on the engine core with <code>eng_task_create()</code>.</li>
+  <li>Exchange data between the cores without blocking the time-critical side: critical sections around small copies, queues or ring buffers. Never call settings, NVS, logging in a loop or the web server from the time-critical task.</li>
+  <li>Settings changes arrive as <code>ENG_EVENT_SETTING_CHANGED</code> on the event loop task (core 0); apply them there and hand plain values to the time-critical task.</li>
+</ul>
+
+<h3>Versioning</h3>
+<ul>
+  <li>One repository, one version for all components (tags <code>vMAJOR.MINOR.PATCH</code>). The version is <code>ENG_VERSION</code> in <code>eng_version.h</code>; <code>eng_version_git()</code> reports the Git origin, for example <code>v0.4.0-3-gabc1234-dirty</code>. Both are shown on the Overview.</li>
+  <li>Additions raise MINOR. Breaking changes raise MAJOR and are listed in <code>CHANGELOG.md</code> with migration notes.</li>
+  <li>Projects include the repository as a Git submodule and update deliberately.</li>
+</ul>

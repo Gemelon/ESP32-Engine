@@ -1,0 +1,405 @@
+<!-- SPDX-FileCopyrightText: 2026 Thomas Stoll
+     SPDX-License-Identifier: Apache-2.0 -->
+<section class="part-page">
+  <h1 class="part-title">Part III – Module reference</h1>
+  <p>One chapter per module: purpose, behaviour, settings, events, API, HTTP routes and menuconfig options.
+    Setting keys are given as <code>module.key</code>.</p>
+</section>
+
+<h2 class="chapter">Core</h2>
+<p><b>Component</b> <code>eng_core</code> – always required, contains no device features. Header
+<code>eng_core.h</code> (with <code>eng_setting_types.h</code>, <code>eng_pins.h</code>, <code>eng_version.h</code>).</p>
+<h3>Contents</h3>
+<ul>
+  <li>Modules: <code>eng_module_t</code>, <code>ENG_MODULE_REGISTER</code>, <code>eng_start()</code>, dependency ordering and states (see <a href="#ref:Architecture">Architecture</a>, <a href="#ref:Modules">Modules</a>).</li>
+  <li>Settings service (see <a href="#ref:Settings service">Settings service</a>), events (see <a href="#ref:Events">Events</a>), status (<code>eng_status_add</code>).</li>
+  <li>System: device name and ID, uptime, restart, factory reset, time, identify, tasks, version.</li>
+  <li>Maker mode (see <a href="#ref:Maker mode">Maker mode</a>).</li>
+</ul>
+<h3>Settings</h3>
+<table>
+  <thead><tr><th>Key</th><th>Type</th><th>Default</th></tr></thead>
+  <tbody>
+  <tr><td class="k">system.name</td><td>string 1–32, no leading/trailing spaces</td><td><code>CONFIG_ENG_DEVICE_NAME</code></td></tr>
+  <tr><td class="k">&lt;module&gt;.enabled</td><td>bool, restart</td><td>on (off with <code>off_by_default</code>); only for modules with <code>can_disable</code></td></tr>
+  <tr><td class="k">hardware.mode, hardware.active</td><td>hidden</td><td>"factory"/"maker" (decided on the first start), "Configuration active"</td></tr>
+  </tbody>
+</table>
+<h3>menuconfig: ESP32 Engine: core</h3>
+<table class="compact">
+  <tbody>
+  <tr><td class="k">ENG_DEVICE_NAME</td><td>Default device name ("ESP32 Engine")</td></tr>
+  <tr><td class="k">ENG_STABLE_DELAY_MS</td><td>Delay before ENG_EVENT_SYSTEM_STABLE (10000 ms)</td></tr>
+  <tr><td class="k">ENG_TASK_AFFINITY_*</td><td>CPU core for engine tasks: core 0 (default on dual-core), core 1, any</td></tr>
+  <tr><td class="k">ENG_MAKER_MODE</td><td>Maker mode (off)</td></tr>
+  <tr><td class="k">ENG_MAKER_MODE_GPIO</td><td>Detection pin (47)</td></tr>
+  <tr><td class="k">ENG_MAKER_MODE_RESERVED_GPIOS</td><td>Refused GPIOs (ESP32-S3: "19,20,26-37,43,44")</td></tr>
+  </tbody>
+</table>
+
+<h2 class="chapter">Network</h2>
+<p><b>Component</b> <code>eng_network</code>, module <code>network</code> (cannot be disabled). Requires core. Header
+<code>eng_network.h</code>.</p>
+<h3>Behaviour</h3>
+<ul>
+  <li><b>No network configured:</b> only the setup access point runs (<code>&lt;device name&gt;-XXXX</code>, last four hex digits of the device ID, address <code>192.168.4.1</code>).</li>
+  <li><b>Network configured:</b> the station connects. If it is not connected after <code>CONFIG_ENG_NETWORK_FALLBACK_DELAY_S</code> (30 s), the access point switches on in addition. After connecting, it switches off again after <code>CONFIG_ENG_NETWORK_AP_KEEP_S</code> (120 s), but not while clients use it. With <code>ap_mode = always</code> it stays on.</li>
+  <li>Reconnects with backoff (1 s up to 30 s). Changed settings are applied immediately; no restart needed.</li>
+  <li>Access-point password, in this order: set in the web interface → <code>CONFIG_ENG_NETWORK_AP_PASSWORD</code> → generated once and stored. A password added to sdkconfig later replaces a generated one. The password in use is printed on the serial console every time the access point starts.</li>
+  <li>SNTP synchronises the time (<code>eng_time_set(…, "ntp")</code>) and posts TIME_SYNCED. In the maker mode without active hardware only the access point runs.</li>
+</ul>
+<h3>Settings</h3>
+<table>
+  <thead><tr><th>Key</th><th>Type</th><th>Notes</th></tr></thead>
+  <tbody>
+  <tr><td class="k">network.ssid</td><td>string 0–32</td><td>Empty = access point only</td></tr>
+  <tr><td class="k">network.password</td><td>secret</td><td>Empty or 8–64 characters</td></tr>
+  <tr><td class="k">network.ap_mode</td><td>enum <code>fallback</code>/<code>always</code></td><td>Advanced</td></tr>
+  <tr><td class="k">network.ap_password</td><td>secret 8–63</td><td>Advanced; default from sdkconfig</td></tr>
+  <tr><td class="k">network.sntp</td><td>string</td><td>Advanced; empty = no time synchronisation; default <code>pool.ntp.org</code></td></tr>
+  </tbody>
+</table>
+<h3>API and events</h3>
+<p><code>eng_network_get_status(&amp;status)</code> copies configured, connected, ap_active, time_synced, rssi, ssid, ip,
+ap_ssid, ap_ip and hostname; safe from any task. Events on <code>ENG_NETWORK_EVENT</code>: CONNECTED, DISCONNECTED,
+AP_STARTED, AP_STOPPED, TIME_SYNCED (<code>int64_t</code> UTC). EBCTester's mDNS module listens to CONNECTED and
+AP_STARTED and announces <code>&lt;hostname&gt;.local</code>.</p>
+<h3>menuconfig: ESP32 Engine: network</h3>
+<table class="compact">
+  <tbody>
+  <tr><td class="k">ENG_NETWORK_AP_PASSWORD</td><td>Default access-point password ("" = generate)</td></tr>
+  <tr><td class="k">ENG_NETWORK_AP_CHANNEL</td><td>Access-point channel (1)</td></tr>
+  <tr><td class="k">ENG_NETWORK_FALLBACK_DELAY_S</td><td>Seconds without Wi-Fi before the access point starts (30)</td></tr>
+  <tr><td class="k">ENG_NETWORK_AP_KEEP_S</td><td>Seconds the access point stays on after connecting (120)</td></tr>
+  <tr><td class="k">ENG_NETWORK_SNTP_SERVER</td><td>Default time server (pool.ntp.org)</td></tr>
+  </tbody>
+</table>
+
+<h2 class="chapter">Web</h2>
+<p><b>Component</b> <code>eng_web</code>, module <code>web</code> (cannot be disabled). Requires core; works with any
+network interface. Header <code>eng_web.h</code>. Extension API: see <a href="#ref:Web interface extensions">Web interface extensions</a>.</p>
+<h3>Base interface</h3>
+<ul>
+  <li><b>Overview:</b> device facts (project, firmware, engine and ESP-IDF version, chip, device ID, uptime, memory) and one card per module.</li>
+  <li><b>Settings:</b> generated from every registered setting, one card per module, advanced settings behind a switch, secrets never sent to the browser.</li>
+  <li><b>System:</b> restart, device time ("Set from this computer"), "Identify device" (when a module supports it), factory reset.</li>
+  <li><b>Hardware</b> (maker mode only): every hardware setting grouped by module, "Configuration active", "Save and restart".</li>
+  <li>Footer: copyright, connection state (checked every 5 s), firmware version. Clock in the header in the browser's time zone.</li>
+  <li>Language picker (with eng_i18n) and skins (with eng_skins). Styling uses CSS variables in <code>app.css</code>.</li>
+</ul>
+<h3>Login and security</h3>
+<ul>
+  <li>One admin password, no user names. Sessions use a cookie; at most <code>CONFIG_ENG_WEB_MAX_SESSIONS</code> (4) at a time. Changing the password ends all sessions.</li>
+  <li>CSRF protection: every request other than GET/HEAD needs <code>X-Requested-With: eng-web</code>.</li>
+  <li>The password is stored in NVS in plain text. HTTP is unencrypted; use the device only in trusted networks. Enable NVS encryption where flash readout is a concern.</li>
+</ul>
+<h3>Settings</h3>
+<table>
+  <thead><tr><th>Key</th><th>Type</th><th>Notes</th></tr></thead>
+  <tbody>
+  <tr><td class="k">web.login</td><td>bool</td><td>Default on. Off: everyone in the network can use and configure the device.</td></tr>
+  <tr><td class="k">web.password</td><td>secret 8–63</td><td>Default <code>CONFIG_ENG_WEB_PASSWORD</code></td></tr>
+  <tr><td class="k">web.session_hours</td><td>int 1–8760</td><td>Advanced; default 168</td></tr>
+  </tbody>
+</table>
+<h3>HTTP routes</h3>
+<table class="compact">
+  <thead><tr><th>Route</th><th>Method</th><th>Access</th></tr></thead>
+  <tbody>
+  <tr><td><code>/</code>, <code>/app.js</code>, <code>/app.css</code>, <code>/ext/&lt;page&gt;.html|.js</code></td><td>GET</td><td>public</td></tr>
+  <tr><td><code>/api/session</code></td><td>GET</td><td>public (device name, login state, clock, footer)</td></tr>
+  <tr><td><code>/api/login</code>, <code>/api/logout</code></td><td>POST</td><td>public</td></tr>
+  <tr><td><code>/api/status</code>, <code>/api/ui</code></td><td>GET</td><td>protected</td></tr>
+  <tr><td><code>/api/settings</code></td><td>GET, POST <code>{"changes":[{module,key,value}]}</code></td><td>protected</td></tr>
+  <tr><td><code>/api/hardware</code></td><td>GET, POST <code>{"changes":[…],"active":true}</code></td><td>protected</td></tr>
+  <tr><td><code>/api/system/restart</code>, <code>/identify</code>, <code>/factory-reset</code> <code>{"confirm":true}</code></td><td>POST</td><td>protected</td></tr>
+  <tr><td><code>/api/time</code></td><td>GET, POST <code>{"utc":…}</code></td><td>protected</td></tr>
+  </tbody>
+</table>
+<h3>menuconfig: ESP32 Engine: web interface</h3>
+<table class="compact">
+  <tbody>
+  <tr><td class="k">ENG_WEB_PASSWORD</td><td>Default admin password ("esp32engine")</td></tr>
+  <tr><td class="k">ENG_WEB_NAV_TABS / _MENUS</td><td>Navigation style (tabs)</td></tr>
+  <tr><td class="k">ENG_WEB_START_PAGE</td><td>Page after login ("" = first page of the first section)</td></tr>
+  <tr><td class="k">ENG_WEB_FOOTER_COPYRIGHT / _CONNECTION / _VERSION</td><td>Footer contents ("", on, on)</td></tr>
+  <tr><td class="k">ENG_WEB_HEADER_CLOCK</td><td>Clock in the header (on)</td></tr>
+  <tr><td class="k">ENG_WEB_PORT</td><td>HTTP port (80)</td></tr>
+  <tr><td class="k">ENG_WEB_MAX_ROUTES / _PAGES / _SECTIONS / _SESSIONS</td><td>48 / 16 / 8 / 4</td></tr>
+  <tr><td class="k">ENG_WEB_STACK_SIZE</td><td>HTTP server task stack (8192)</td></tr>
+  </tbody>
+</table>
+
+<h2 class="chapter">Storage and file manager</h2>
+<p><b>Components</b> <code>eng_storage</code> (module <code>storage</code>, requires core, managed component
+<code>joltwallet/littlefs</code>) and the glue <code>eng_storage_web</code> (module <code>storage_web</code>, requires
+storage and web). Headers <code>eng_storage.h</code>, <code>eng_storage_path.h</code>. Programming: see
+<a href="#ref:Storage and files">Storage and files</a>.</p>
+<h3>Hardware settings (maker mode)</h3>
+<p><code>storage.sd_bus</code> (none, sdmmc4, sdmmc1, spi), <code>sd_khz</code>, <code>sd_cd</code> (card detect GPIO, −1 =
+none), <code>sd_cd_high</code>, <code>sd_pullups</code>, <code>sd_clk</code>, <code>sd_cmd</code>, <code>sd_d0</code>–<code>sd_d3</code>,
+<code>sd_miso</code>, <code>sd_mosi</code>, <code>sd_sclk</code>, <code>sd_cs</code>. Defaults from menuconfig. In the maker mode without an
+active configuration the SD card is not touched; the internal memory works as usual.</p>
+<h3>File manager</h3>
+<p>Page <b>Administration → Files</b>: switch between internal memory and SD card, used and total space; browse
+folders, upload (several files, progress, ask before replacing), download, create folders, rename, delete files
+and empty folders (no recursive deletion). Card insertion and removal are shown within a few seconds. Formatting is
+in the Storage card of the settings (advanced; confirmation plus typing <code>FORMAT</code>).</p>
+<table class="compact">
+  <thead><tr><th>Route (login required)</th><th>Parameters</th></tr></thead>
+  <tbody>
+  <tr><td><code>GET /api/storage</code></td><td>– (state of both media)</td></tr>
+  <tr><td><code>GET /api/storage/list</code>, <code>/download</code></td><td><code>m</code> (flash|sd), <code>path</code></td></tr>
+  <tr><td><code>POST /api/storage/upload</code> (raw body)</td><td><code>m</code>, <code>path</code> (folder), <code>name</code>, <code>overwrite=1</code></td></tr>
+  <tr><td><code>POST /api/storage/mkdir</code>, <code>/delete</code></td><td><code>{"m","path"}</code></td></tr>
+  <tr><td><code>POST /api/storage/rename</code></td><td><code>{"m","from","to"}</code></td></tr>
+  <tr><td><code>POST /api/storage/format</code></td><td><code>{"m","confirm":true}</code></td></tr>
+  </tbody>
+</table>
+<h3>menuconfig: ESP32 Engine: storage</h3>
+<table class="compact">
+  <tbody>
+  <tr><td class="k">ENG_STORAGE_FLASH_PARTITION / _FLASH_MOUNT</td><td>"storage" / "/flash"</td></tr>
+  <tr><td class="k">ENG_STORAGE_FORMAT</td><td>Allow formatting (on)</td></tr>
+  <tr><td class="k">ENG_STORAGE_LOCK_WARN_S / _LOCK_RESTART_S</td><td>Lock watchdog: warn after 30 s, restart after 300 s without progress (0 = off)</td></tr>
+  <tr><td class="k">ENG_STORAGE_SD</td><td>SD card support (off)</td></tr>
+  <tr><td class="k">ENG_STORAGE_SD_SDMMC_4BIT / _1BIT / _SPI</td><td>Bus (4-bit SDMMC where supported)</td></tr>
+  <tr><td class="k">ENG_STORAGE_SD_FREQ_KHZ</td><td>Bus clock (10000)</td></tr>
+  <tr><td class="k">ENG_STORAGE_SD_MOUNT / _MAX_FILES</td><td>"/sd" / 8</td></tr>
+  <tr><td class="k">ENG_STORAGE_SD_GPIO_CD / _CD_ACTIVE_HIGH / _INTERNAL_PULLUPS</td><td>−1 / off / on</td></tr>
+  <tr><td class="k">ENG_STORAGE_SD_GPIO_CLK, CMD, D0–D3, MISO, MOSI, SCLK, CS</td><td>Pins (set by the board file)</td></tr>
+  </tbody>
+</table>
+
+<h2 class="chapter">Languages</h2>
+<p><b>Components</b> <code>eng_i18n</code> (module <code>i18n</code>, requires core and web) and the glue
+<code>eng_i18n_storage</code> (requires i18n and storage). Header <code>eng_i18n.h</code>. Programming: see
+<a href="#ref:Translations">Translations</a>.</p>
+<ul>
+  <li>Sources, later ones win: built-in catalogs (German for the whole engine, <code>i18n/engine_de.json</code>, plus project catalogs), then a language file <code>languages/&lt;code&gt;.json</code> (SD card first, then internal memory).</li>
+  <li>Each browser remembers its language choice (header picker). Browsers without a choice use the device default: Settings → Language (setting <code>i18n.language</code>, hidden, changed through the language card).</li>
+  <li>Invalid JSON is ignored and logged.</li>
+  <li>A project can replace the file source with <code>eng_i18n_set_file_source()</code>.</li>
+</ul>
+<table class="compact">
+  <thead><tr><th>Route</th><th>Access</th></tr></thead>
+  <tbody>
+  <tr><td><code>GET /api/i18n/languages</code></td><td>public (languages, default)</td></tr>
+  <tr><td><code>GET /api/i18n/catalog?lang=de</code></td><td>public</td></tr>
+  <tr><td><code>POST /api/i18n/default</code> <code>{"lang":"de"}</code></td><td>login</td></tr>
+  </tbody>
+</table>
+<p>menuconfig (ESP32 Engine: languages): <code>ENG_I18N_DEFAULT_LANGUAGE</code> ("en"), <code>ENG_I18N_GERMAN</code> (on),
+<code>ENG_I18N_MAX_FILE_KB</code> (64), <code>ENG_I18N_MAX_CATALOGS</code> (16).</p>
+
+<h2 class="chapter">Skins</h2>
+<p><b>Components</b> <code>eng_skins</code> (module <code>skins</code>, requires web) and the glue
+<code>eng_skins_storage</code> (requires skins and storage). Header <code>eng_skins.h</code>.</p>
+<h3>Built-in skins and project skins</h3>
+<p><code>default</code> (the look of <code>app.css</code>) and <code>dark</code> (<code>CONFIG_ENG_SKINS_DARK</code>) are built in.
+A project adds its own with <code>eng_skins_add_builtin(name, title, css, len)</code> in init (module depends on
+<code>"skins"</code>) and makes it the default with <code>CONFIG_ENG_SKINS_DEFAULT</code>. EBCTester adds
+<code>ebctester</code>, which only changes four variables:</p>
+<pre>:root {
+  --topbar: #0e1a26;
+  --topbar-text: #eef6f8;
+  --primary: #0b8f8a;
+  --primary-text: #ffffff;
+}</pre>
+<h3>Skin folders</h3>
+<pre>skins/&lt;name&gt;/
+  theme.css       required: CSS variables and optional rules
+  manifest.json   optional: {"title": "Ocean", "apiVersion": 1}
+  logo.svg ...    optional assets, referenced relative to theme.css</pre>
+<p>Names: lowercase letters, digits, <code>-</code> and <code>_</code>, at most 24 characters. The SD card wins over internal
+memory. A skin whose manifest has an <code>apiVersion</code> other than 1 (<code>ENG_SKINS_API_VERSION</code>) is listed as
+not compatible. Example: <code>examples/skins/ocean</code>.</p>
+<h3>CSS variables</h3>
+<table class="compact">
+  <tbody>
+  <tr><td class="k">--bg, --surface</td><td>Page background; cards, menus, dialogs</td></tr>
+  <tr><td class="k">--text, --muted, --border</td><td>Normal text; secondary text; borders</td></tr>
+  <tr><td class="k">--primary, --primary-text</td><td>Buttons, links, active tab; text on them</td></tr>
+  <tr><td class="k">--topbar, --topbar-text</td><td>Header and footer</td></tr>
+  <tr><td class="k">--ok, --warn, --danger, --danger-text</td><td>States and destructive buttons</td></tr>
+  <tr><td class="k">--radius, --shadow, --font, --mono</td><td>Corner radius, card shadow, fonts</td></tr>
+  </tbody>
+</table>
+<p>A skin should only change these variables; rules for engine classes are possible but may change between
+versions. <code>http://&lt;device&gt;/?skin=&lt;name&gt;</code> previews a skin in one tab;
+<code>/?skin=default</code> always restores the built-in look. Routes: <code>GET /skin.css</code>,
+<code>GET /skins/&lt;name&gt;/&lt;file&gt;</code> (public), <code>GET /api/skins</code>, <code>POST /api/skins/active</code> (login).</p>
+
+<h2 class="chapter">Firmware updates</h2>
+<p><b>Components</b> <code>eng_ota</code> (module <code>ota</code>, requires core) and the glue <code>eng_ota_web</code>
+(module <code>ota_web</code>: page <b>Administration → Update</b>). Header <code>eng_ota.h</code>.</p>
+<h3>Behaviour</h3>
+<ul>
+  <li><b>Check:</b> reads the update file <code>&lt;project&gt;.json</code> from the server, automatically (daily or weekly) or on request. A check never installs anything.</li>
+  <li><b>Install:</b> only on request – from the server (<code>eng_ota_install(version)</code>, the version must match the last check) or through the write API (browser upload, SD card, …).</li>
+  <li><b>Checks before the restart:</b> chip, project name, update generation, size, SHA-256 (server), image integrity; the running firmware cannot be installed again.</li>
+  <li><b>Rollback protection</b> (<code>CONFIG_ENG_OTA_ROLLBACK</code>, default on): a new firmware is confirmed when the system is stable. If it crashes or hangs before that, the bootloader starts the previous one, and the update page shows the rejected version. The bootloader changes with this option: flash once over USB.</li>
+  <li>Every firmware installed by update must contain <code>eng_ota</code>; otherwise nobody confirms it and it is rolled back.</li>
+  <li>HTTPS needs the correct time (SNTP); checks wait for it. Certificates are checked against the ESP-IDF bundle. <code>CONFIG_ENG_OTA_ALLOW_HTTP</code> allows HTTP for a trusted test network.</li>
+  <li>Requires a partition table with <code>otadata</code> and two app slots (<code>ota_0</code>, <code>ota_1</code>), as in the board files.</li>
+</ul>
+<h3>Settings ("Updates")</h3>
+<table>
+  <tbody>
+  <tr><td class="k">ota.url</td><td>Address of <code>&lt;project&gt;.json</code>; empty = no online updates. Default <code>CONFIG_ENG_OTA_URL</code>.</td></tr>
+  <tr><td class="k">ota.check</td><td><code>off</code>, <code>daily</code> (default), <code>weekly</code></td></tr>
+  </tbody>
+</table>
+<h3>The update file</h3>
+<pre>{
+  "project": "my_project",
+  "target": "esp32s3",
+  "version": "1.2.0",
+  "url": "my_project-1.2.0.bin",
+  "size": 1265232,
+  "sha256": "9f2c…",
+  "notes": "Optional text shown before installing.",
+  "generation": 1,
+  "install_url": "https://example.github.io/my_project/",
+  "layout": "c5c165f68325bf01"
+}</pre>
+<p>A device ignores update files of other projects or chips and offers only newer versions
+(<code>MAJOR.MINOR.PATCH</code>). <code>url</code> is a file name in the same folder or an absolute URL on the same server. Any
+static web server works. Channels: test devices point to <code>https://server/test/&lt;project&gt;.json</code>, all others to
+<code>https://server/&lt;project&gt;.json</code>.</p>
+<h3>Update generations</h3>
+<p>An update only replaces the application. Partition table, bootloader and its settings stay as installed over USB,
+so a firmware that needs another layout must never be installed by update. The update generation marks this:</p>
+<pre>set(PROJECT_VER "4.0.0")
+set(ENG_OTA_GENERATION 2)          # default 1
+set(ENG_OTA_INSTALL_URL "https://example.github.io/my_project/")</pre>
+<ul>
+  <li>Raise <code>ENG_OTA_GENERATION</code> when a version changes the partition table, flash size, bootloader offset, rollback, anti-rollback, Secure Boot or flash encryption.</li>
+  <li>The generation is stored in the image (block <code>eng_ota_image_info_t</code> in section <code>.rodata_custom_desc</code>, after <code>esp_app_desc_t</code>); the project must not use that section itself. Images without it count as generation 1.</li>
+  <li>A device installs only images of its own generation – from the server and from a file. A newer version of a later generation is shown on the update page and the overview as "available for a complete installation over USB" with a link to <code>install_url</code> (for example a web installer with ESP Web Tools). It is never installed automatically.</li>
+  <li><code>publish_firmware.cmake</code> also writes <code>&lt;project&gt;-g&lt;generation&gt;.json</code>, so devices of an older generation still find the last firmware of their generation.</li>
+  <li><code>layout</code> is a fingerprint of partition table and bootloader settings; publishing stops when it changed but the generation did not.</li>
+</ul>
+<p>EBCTester V3 uses this from the start (generation 1). Its version 2 had no engine and a different partition table,
+which is why V3 had to be installed over USB once.</p>
+<h3>API</h3>
+<pre>eng_ota_check();                          /* background check */
+eng_ota_install("1.2.0");                 /* version from the last check */
+eng_ota_get_status(&amp;status);              /* phase, message, available, latest, progress, usb_only, ... */
+
+eng_ota_write_begin(size);                /* other sources */
+eng_ota_write(buf, len);
+eng_ota_write_end(true);                  /* check, select, restart (false: discard) */
+
+eng_ota_slot_size();                      /* largest possible firmware */
+eng_ota_generation();                     /* generation of this firmware */
+eng_ota_set_guard(no_update_during_test); /* refuse while busy */
+eng_ota_set_health_check(sensors_ok);     /* reject a faulty firmware */</pre>
+<p>A guard returns NULL or an English reason marked with <code>ENG_TEXT()</code>. EBCTester refuses updates while a test
+or a recording runs:</p>
+<pre>static const char *update_guard(void)
+{
+    return test_running() ? ENG_TEXT("A test is running.") : NULL;
+}</pre>
+<p>Phases (<code>ENG_OTA_EVENT_PHASE</code>, payload <code>eng_ota_phase_t</code>): IDLE, CHECKING, DOWNLOADING, RECEIVING,
+RESTARTING, FAILED. Routes of the update page: <code>GET /api/ota</code>, <code>POST /api/ota/check</code>,
+<code>POST /api/ota/install</code> <code>{"version"}</code>, <code>POST /api/ota/upload</code> (body: image; with
+<code>CONFIG_ENG_OTA_WEB_UPLOAD</code>, default on).</p>
+<div class="note"><b>Security</b>SHA-256 protects against damaged downloads, not against a manipulated server. For
+signed firmware use ESP-IDF Secure Boot. Anyone logged in can install firmware.</div>
+
+<h2 class="chapter">Status LED</h2>
+<p><b>Components</b> <code>eng_status_led</code> (module <code>led</code>, requires core, hardware module) and the glue
+<code>eng_status_led_web</code> (module <code>led_web</code>: LED list in the Status LED card). Header
+<code>eng_status_led.h</code>. A chain of WS2812/SK6812 LEDs (up to 16) or one plain LED.</p>
+<h3>Layers</h3>
+<p>The LED shows layers. Every layer has a source name, a priority, a pattern, a colour and the pixels it covers;
+each pixel shows the layer with the highest priority. The engine sets its layers from events – no module has to know
+the LED:</p>
+<table class="compact">
+  <thead><tr><th>State</th><th>Colour, pattern</th><th>Priority</th></tr></thead>
+  <tbody>
+  <tr><td>Identify device</td><td>white, fast blinking, 10 s, all LEDs</td><td>100</td></tr>
+  <tr><td>Firmware update running / installed / restart</td><td>cyan fast blinking / green / white</td><td>80</td></tr>
+  <tr><td>Update failed</td><td>red, fast blinking, 10 s</td><td>80</td></tr>
+  <tr><td>A module failed</td><td>red, blinking</td><td>70</td></tr>
+  <tr><td>Project states</td><td>project's choice</td><td>e.g. 50</td></tr>
+  <tr><td>Setup access point / connecting</td><td>blue blinking / yellow pulsing</td><td>20</td></tr>
+  <tr><td>Starting</td><td>white</td><td>10</td></tr>
+  <tr><td>Everything fine</td><td>green, dim (setting)</td><td>0</td></tr>
+  </tbody>
+</table>
+<h3>Roles and project functions</h3>
+<p>Every LED has a role chosen by the user: <b>System</b> (the states above), <b>Off</b>, or a function the project
+added. The project asks which LEDs belong to its function before setting a layer:</p>
+<pre>/* init: "Tester" is offered for every LED, LED 2 by default */
+eng_status_led_add_function("tester", "Tester", 1u &lt;&lt; 1);
+
+/* whenever the state changes */
+const uint32_t pixels = eng_status_led_pixels("tester");
+eng_status_led_set("tester", ENG_LED_PRIO_PROJECT, ENG_LED_ON, ENG_LED_BLUE, pixels, 0);
+eng_status_led_clear("tester");
+
+/* short flash for activity, e.g. a received message */
+eng_status_led_blip(pixels, ENG_LED_GREEN);</pre>
+<p>Patterns: ON, BLINK (0.5 s), BLINK_FAST (0.1 s), PULSE (2 s), HEARTBEAT. <code>ENG_LED_SYSTEM_PIXELS</code> stands for
+the current System LEDs; <code>duration_ms</code> &gt; 0 removes a layer automatically. Up to 16 layers and 4 project
+functions. The functions can be called from any task, also before the module started.</p>
+<h3>Settings</h3>
+<p><code>led.brightness</code> (1–100 %, 30), <code>led.normal</code> ("Light when everything is fine"), hidden
+<code>led.count</code> and <code>led.roles</code> (edited in the LED list), hardware settings <code>led.type</code> (ws2812, sk6812,
+gpio), <code>led.gpio</code> (−1 = no LED), <code>led.active_low</code>. Routes: <code>GET/POST /api/led/roles</code>.</p>
+<p>menuconfig (ESP32 Engine: status LED): type, GPIO (48), default count (1), <code>ENG_STATUS_LED_SYSTEM_PIXELS</code>
+(0x1), active low (plain LED).</p>
+
+<h2 class="chapter">Real-time clock and I2C</h2>
+<p><b>Components</b> <code>eng_rtc</code> (module <code>rtc</code>, requires core and the I²C bus, hardware module) and
+<code>eng_i2c</code> (library, not a module). Headers <code>eng_rtc.h</code>, <code>eng_i2c.h</code>.</p>
+<h3>Real-time clock</h3>
+<ul>
+  <li>At start the system clock is set from the chip. A chip without valid time (new, battery empty, oscillator stopped) is reported in the log and the overview.</li>
+  <li>Time from elsewhere (<code>ENG_EVENT_TIME_SET</code>: NTP, "Set from this computer") is written to the chip.</li>
+  <li>Every 6 hours: with NTP the chip is updated; without NTP the system clock is corrected from the chip when it differs by 2 s or more.</li>
+  <li>The chip stores UTC.</li>
+</ul>
+<p>Chips (menuconfig ESP32 Engine: real-time clock): DS3231/DS3232 (0x68), PCF8563/BM8563 (0x51), or a project driver.
+Hardware setting <code>rtc.fitted</code> ("RTC chip fitted", default on); off or I²C pins −1 means no chip, the module then
+runs without one.</p>
+<h3>Own RTC driver</h3>
+<pre>static esp_err_t my_read(i2c_master_dev_handle_t dev, int64_t *utc) { ... }
+static esp_err_t my_write(i2c_master_dev_handle_t dev, int64_t utc) { ... }
+
+static const eng_rtc_driver_t my_chip = {
+    .name = "RV-3028", .address = 0x52, .read = my_read, .write = my_write,
+};
+
+void app_main(void)
+{
+    eng_rtc_set_driver(&amp;my_chip);   /* before eng_start() */
+    ESP_ERROR_CHECK(eng_start());
+}</pre>
+<p><code>read</code> returns <code>ESP_ERR_INVALID_STATE</code> when the chip has no valid time; <code>temperature</code> is
+optional. Date arithmetic and BCD helpers are in <code>src/eng_rtc_codec.h</code>.</p>
+<h3>Shared I²C bus</h3>
+<p>ESP-IDF allows one bus per pin pair, so every component that talks to an I²C chip gets its devices from
+<code>eng_i2c</code>:</p>
+<pre>i2c_master_dev_handle_t dev;
+esp_err_t err = eng_i2c_add_device(0x48, 400000, &amp;dev);   /* ESP_ERR_NOT_FOUND: no answer */</pre>
+<p>Pins are hardware settings of the group <code>i2c</code> (<code>sda</code>, <code>scl</code>, <code>pullups</code>; menuconfig
+ESP32 Engine: I2C bus, EBCTester board: 15/16). A module that uses the bus calls <code>eng_i2c_register_settings()</code> in
+init and <code>eng_i2c_pins()</code> in its pins callback. In the maker mode without active hardware, or with a pin −1,
+<code>eng_i2c_bus()</code> returns <code>ESP_ERR_INVALID_STATE</code>.</p>
+
+<h2 class="chapter">Debug log</h2>
+<p><b>Component</b> <code>eng_log</code> (module <code>log</code>, requires web, off by default). Header
+<code>eng_log.h</code>.</p>
+<ul>
+  <li><b>Administration → Debug</b> shows the ESP-IDF log live, so a device can be diagnosed over Wi-Fi without USB.</li>
+  <li>Switched on with Settings → Debug log → Enabled (restart). When off there is no Debug page, the memory is released and the log output is untouched.</li>
+  <li>Captured from before <code>app_main()</code>, so the start-up messages are there. Bootloader output still needs the USB console.</li>
+  <li>Capturing never blocks or delays the program: when the page reads the buffer at that moment, the message is dropped and counted (<code>eng_log_dropped()</code>).</li>
+  <li>Buffer <code>CONFIG_ENG_LOG_LINES</code> (300 lines, about 50 KiB, PSRAM when available), lines up to 159 characters, colour codes removed.</li>
+  <li>Page: Pause, Clear, Download (text file), Follow output; errors red, warnings yellow. Routes <code>GET /api/log</code>, <code>POST /api/log/clear</code>.</li>
+  <li>API for own tools: <code>eng_log_capturing()</code>, <code>eng_log_read()</code>, <code>eng_log_cursor()</code>, <code>eng_log_clear()</code>.</li>
+</ul>
+<p>Log lines can contain network and file names; only logged-in users can read them.</p>

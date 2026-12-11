@@ -1,0 +1,504 @@
+<!-- SPDX-FileCopyrightText: 2026 Thomas Stoll
+     SPDX-License-Identifier: Apache-2.0 -->
+<section class="part-page">
+  <h1 class="part-title">Part II – Writing modules</h1>
+  <p>How application code becomes modules: the module descriptor, settings, events, web pages, translations,
+    files, and how a module takes part in the maker mode.</p>
+</section>
+
+<h2 class="chapter">Modules</h2>
+
+<h3>The module descriptor</h3>
+<p>A module describes itself with exactly one <code>eng_module_t</code> and registers it with
+<code>ENG_MODULE_REGISTER</code>:</p>
+<pre>static const char *const deps[] = { "network", NULL };
+
+static eng_module_t module = {
+    .name = "ota",                 /* lowercase, at most 15 characters, also the NVS namespace */
+    .title = "Firmware updates",   /* English, shown in the UI */
+    .depends = deps,               /* NULL-terminated module names, may be NULL */
+    .init = ota_init,              /* register settings, allocate resources */
+    .start = ota_start,            /* start tasks, timers, servers */
+    .stop = ota_stop,              /* optional */
+    .describe = ota_describe,      /* optional status for the UI */
+    .can_disable = true,           /* adds the setting "enabled" */
+    .off_by_default = false,       /* with can_disable: start switched off */
+    .hardware = false,             /* uses GPIOs: waits for the hardware setup (maker mode) */
+    .pins = NULL,                  /* optional: GPIOs for the conflict check */
+};
+ENG_MODULE_REGISTER(module);</pre>
+<table>
+  <thead><tr><th>Field</th><th>Rule</th></tr></thead>
+  <tbody>
+  <tr><td class="k"><code>init</code></td><td>Registers settings, catalogs, pages and routes, allocates resources. Must not start activity (no tasks, no I/O on other modules). Runs for every module, also for disabled ones, so their settings stay visible.</td></tr>
+  <tr><td class="k"><code>start</code></td><td>Starts tasks, timers, event handlers. Runs only when the module is enabled, its dependencies are running and – for hardware modules – the hardware is active. All modules are initialised and all settings loaded at this point.</td></tr>
+  <tr><td class="k"><code>describe</code></td><td>Adds up to 12 items with <code>eng_status_add(status, "Label", "%d", value)</code>. Must not block. Values are single words or numbers (they are translated), not sentences.</td></tr>
+  <tr><td class="k"><code>can_disable</code></td><td>The core registers <code>&lt;module&gt;.enabled</code> (bool, restart required); with <code>off_by_default</code> it starts switched off. Use it for every optional function.</td></tr>
+  <tr><td class="k">Errors</td><td>Return an <code>esp_err_t</code> from <code>init</code> or <code>start</code>; never abort the system for a non-fatal problem. The module becomes FAILED, dependent modules BLOCKED, all others keep running.</td></tr>
+  </tbody>
+</table>
+
+<h3>A complete project module</h3>
+<p>The demo module of <code>examples/minimal</code> shows the whole pattern: settings with defaults and limits,
+reaction to setting changes, status for the overview, and the automatic <code>enabled</code> switch – without any
+web code.</p>
+<pre>static const char *MODULE = "demo";
+
+static const eng_setting_def_t settings[] = {
+    ENG_SETTING_STRING("greeting", "Greeting", "Printed to the log on every tick.", "Hello", 1, 40, 0),
+    ENG_SETTING_INT("interval_s", "Tick interval (s)", NULL, 30, 5, 3600, 0),
+};
+
+static void on_setting(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    const eng_event_setting_t *changed = data;
+    if (strcmp(changed-&gt;module, MODULE) == 0 &amp;&amp; strcmp(changed-&gt;key, "interval_s") == 0) {
+        restart_timer();
+    }
+}
+
+static esp_err_t demo_init(void)
+{
+    return eng_settings_register(MODULE, settings, ENG_ARRAY_SIZE(settings));
+}
+
+static esp_err_t demo_start(void)
+{
+    /* create the timer ... */
+    esp_err_t err = esp_event_handler_register(ENG_EVENT, ENG_EVENT_SETTING_CHANGED, on_setting, NULL);
+    if (err == ESP_OK) restart_timer();
+    return err;
+}
+
+static void demo_describe(eng_status_t *status)
+{
+    eng_status_add(status, "Ticks", "%lu", (unsigned long)ticks);
+}
+
+static eng_module_t demo_module = {
+    .name = "demo", .title = "Demo",
+    .init = demo_init, .start = demo_start, .describe = demo_describe,
+    .can_disable = true,
+};
+ENG_MODULE_REGISTER(demo_module);</pre>
+
+<h3>Splitting logic and user interface</h3>
+<p>Keep the function of a project and its web pages in separate modules. The logic module then works without the
+web module, and the web module declares <code>"web"</code> (and <code>"i18n"</code>) in its <code>depends</code>. In
+<code>examples/minimal</code> these are <code>demo</code> and <code>demo_web</code>; in EBCTester <code>tester</code>
+(tester state machine, test plans, recording) and <code>tester_web</code> (pages Battery, Manual, Automatic,
+Internal resistance, Bridge log).</p>
+
+<h3>Querying other modules</h3>
+<table class="api">
+  <tbody>
+  <tr><td>eng_module_is_running("network")</td><td>True when the module is registered and running.</td></tr>
+  <tr><td>eng_module_find("ota")</td><td>Descriptor or NULL.</td></tr>
+  <tr><td>eng_module_count(), eng_module_at(i)</td><td>All modules in start order.</td></tr>
+  <tr><td>eng_module_state_name(state)</td><td>English state name ("running", "failed", …).</td></tr>
+  </tbody>
+</table>
+
+<h2 class="chapter">Settings service</h2>
+
+<h3>Declaring settings</h3>
+<p>Modules never use NVS directly. They declare their settings once in <code>init</code>; the array must stay valid
+for the whole program (normally <code>static const</code>). Several calls per module are allowed.</p>
+<pre>static const char *const modes[] = { "off", "daily", "weekly", NULL };
+
+static const eng_setting_def_t settings[] = {
+    ENG_SETTING_BOOL("notify", "Show a hint", NULL, true, 0),
+    ENG_SETTING_INT("interval", "Interval (min)", "0 disables it.", 15, 0, 1440, 0),
+    ENG_SETTING_STRING("host", "Server", NULL, "", 0, 63, 0),
+    ENG_SETTING_STRING("password", "Password", NULL, "", 0, 64, ENG_SETTING_F_SECRET),
+    ENG_SETTING_ENUM("check", "Automatic check", NULL, modes, "daily", 0),
+    ENG_SETTING_GPIO("tx", "UART TX GPIO", NULL, CONFIG_MY_UART_TX),
+};
+eng_settings_register("my", settings, ENG_ARRAY_SIZE(settings));</pre>
+<p>A definition can also be written as a struct with a <code>validate</code> function for strings and enums, for
+example to reject host names with a slash (as EBCTester's MQTT module does).</p>
+
+<h3>Types and limits</h3>
+<table>
+  <thead><tr><th>Macro</th><th>Type</th><th>Limits</th></tr></thead>
+  <tbody>
+  <tr><td class="k">ENG_SETTING_BOOL</td><td>bool</td><td>–</td></tr>
+  <tr><td class="k">ENG_SETTING_INT</td><td>int32</td><td>min … max</td></tr>
+  <tr><td class="k">ENG_SETTING_STRING</td><td>string</td><td>length min … max bytes (at most 255)</td></tr>
+  <tr><td class="k">ENG_SETTING_ENUM</td><td>one of <code>options</code></td><td>NULL-terminated list</td></tr>
+  <tr><td class="k">ENG_SETTING_GPIO</td><td>int −1 … 63, flag GPIO</td><td>−1 = not used</td></tr>
+  </tbody>
+</table>
+<p>Keys are unique within the module and have at most 15 characters (NVS limit). Defaults normally come from the
+module's Kconfig, so a project sets them in <code>sdkconfig.defaults</code>. A stored value that is no longer valid
+(for example after the limits changed) is ignored and the default is used.</p>
+
+<h3>Flags</h3>
+<table>
+  <thead><tr><th>Flag</th><th>Effect</th></tr></thead>
+  <tbody>
+  <tr><td class="k">ENG_SETTING_F_SECRET</td><td>Never sent to a user interface; the UI shows only whether it is set.</td></tr>
+  <tr><td class="k">ENG_SETTING_F_REBOOT</td><td>Takes effect after a restart; the UI offers "Restart now" after saving.</td></tr>
+  <tr><td class="k">ENG_SETTING_F_ADVANCED</td><td>Shown only with "Show advanced settings".</td></tr>
+  <tr><td class="k">ENG_SETTING_F_HIDDEN</td><td>Never shown; for values edited by an own extension (for example the LED list).</td></tr>
+  <tr><td class="k">ENG_SETTING_F_READ_ONLY</td><td>Shown, not changeable in the UI.</td></tr>
+  <tr><td class="k">ENG_SETTING_F_HARDWARE</td><td>Hardware setting: changeable only in the maker mode on the Hardware page; otherwise always the default (see <a href="#ref:Maker mode">Maker mode</a>).</td></tr>
+  <tr><td class="k">ENG_SETTING_F_GPIO</td><td>Hardware setting that is a GPIO number; included in the conflict check.</td></tr>
+  </tbody>
+</table>
+
+<h3>Reading and writing</h3>
+<table class="api">
+  <tbody>
+  <tr><td>eng_settings_get_bool / _int / _str(module, key, …)</td><td>Current value. <code>_str</code> returns ESP_ERR_INVALID_SIZE when truncated.</td></tr>
+  <tr><td>eng_settings_set_bool / _int / _str(module, key, value)</td><td>Validates, stores in the NVS namespace of the module, posts <code>ENG_EVENT_SETTING_CHANGED</code>.</td></tr>
+  <tr><td>eng_settings_set_from_string / _check_string</td><td>Parses text according to the type (bool: 1/0/true/false/on/off).</td></tr>
+  <tr><td>eng_settings_reset(module, key)</td><td>Restores the default.</td></tr>
+  <tr><td>eng_settings_is_set(module, key)</td><td>True when the value differs from the default.</td></tr>
+  <tr><td>eng_settings_count(), eng_settings_at(i, &amp;ref), eng_settings_find()</td><td>Enumerate the schema (any user interface can display it).</td></tr>
+  <tr><td>eng_settings_set_group_title(group, title)</td><td>Title of a group that is not a module (for example <code>i2c</code> → "I2C bus").</td></tr>
+  </tbody>
+</table>
+<p>Read settings where they are used, or cache them in <code>start</code> and update the cache in a handler for
+<code>ENG_EVENT_SETTING_CHANGED</code>. Never write settings in a loop – every write goes to flash.</p>
+
+<h3>The generated settings page</h3>
+<p>Because the schema is data, the web module builds the complete settings page from it: one card per module (or
+group), fields by type, help texts, the restart note, advanced and secret handling, and the error messages of
+failed validation next to the field. A module therefore gets a settings page without depending on the web module.
+Extra controls can be added to a module's card with a settings extension (see
+<a href="#ref:Web interface extensions">Web interface extensions</a>).</p>
+
+<h3>Settings versus run state</h3>
+<p>Settings are configuration that the user changes rarely. State that changes during operation (for example the
+current mode, a selected item, a running job) is not a setting: write it to a file in internal memory instead
+(see <a href="#ref:Storage and files">Storage and files</a>). EBCTester stores its run state as files under
+<code>/flash/state/&lt;group&gt;/&lt;key&gt;</code>, written atomically through a temporary file and
+<code>rename</code>.</p>
+
+<h2 class="chapter">Events</h2>
+<p>All engine events use <code>esp_event</code> on the default event loop. Register handlers in <code>start</code>
+with <code>esp_event_handler_register()</code>. Handlers run on the event loop task and must not block.</p>
+<table>
+  <thead><tr><th>Event</th><th>Posted by</th><th>Payload</th></tr></thead>
+  <tbody>
+  <tr><td class="k">ENG_EVENT_MODULE_STATE</td><td>core</td><td><code>eng_event_module_t</code> (module, state, error)</td></tr>
+  <tr><td class="k">ENG_EVENT_SETTING_CHANGED</td><td>core</td><td><code>eng_event_setting_t</code> (module, key)</td></tr>
+  <tr><td class="k">ENG_EVENT_SYSTEM_STABLE</td><td>core, after the stable delay</td><td>–</td></tr>
+  <tr><td class="k">ENG_EVENT_RESTARTING</td><td>core, before restart or factory reset</td><td>–</td></tr>
+  <tr><td class="k">ENG_EVENT_IDENTIFY</td><td><code>eng_identify()</code></td><td><code>uint32_t</code> duration in ms</td></tr>
+  <tr><td class="k">ENG_EVENT_TIME_SET</td><td><code>eng_time_set()</code> (NTP, RTC, browser)</td><td><code>eng_event_time_t</code> (utc, source)</td></tr>
+  <tr><td class="k">ENG_NETWORK_EVENT_*</td><td>network</td><td>CONNECTED, DISCONNECTED, AP_STARTED, AP_STOPPED, TIME_SYNCED (<code>int64_t</code> UTC)</td></tr>
+  <tr><td class="k">ENG_STORAGE_EVENT_*</td><td>storage</td><td>MOUNTED, UNMOUNTED, FORMATTED (<code>eng_storage_medium_t</code>)</td></tr>
+  <tr><td class="k">ENG_OTA_EVENT_PHASE</td><td>ota</td><td><code>eng_ota_phase_t</code></td></tr>
+  </tbody>
+</table>
+<p>Modules declare their own event base (<code>ENG_NETWORK_EVENT</code>, <code>ENG_OTA_EVENT</code>, …) for their own
+events. Event ids that other modules use without including the header (network, OTA phases) are only ever
+appended, never reordered.</p>
+<p>Example – EBCTester's database reacts to the SD card:</p>
+<pre>static void on_storage(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (*(const eng_storage_medium_t *)data != ENG_STORAGE_SD) return;
+    if (id == ENG_STORAGE_EVENT_UNMOUNTED) close_database();      /* card removed */
+    if (id == ENG_STORAGE_EVENT_MOUNTED) wake_worker();           /* open it again */
+}
+esp_event_handler_register(ENG_STORAGE_EVENT, ESP_EVENT_ANY_ID, on_storage, NULL);</pre>
+
+<h3>System helpers</h3>
+<table class="api">
+  <tbody>
+  <tr><td>eng_system_is_stable()</td><td>True once ENG_EVENT_SYSTEM_STABLE was posted.</td></tr>
+  <tr><td>eng_device_name(buf, len), eng_device_id(id)</td><td>Device name (setting <code>system.name</code>); 12 hex digits of the base MAC.</td></tr>
+  <tr><td>eng_uptime_s()</td><td>Seconds since boot.</td></tr>
+  <tr><td>eng_system_restart(ms), eng_system_factory_reset(ms)</td><td>Posts ENG_EVENT_RESTARTING and restarts; the factory reset erases all settings first.</td></tr>
+  <tr><td>eng_time_valid(), eng_time_set(utc, source), eng_time_source()</td><td>System time; <code>eng_time_set</code> posts ENG_EVENT_TIME_SET (dates before 2025 are rejected).</td></tr>
+  <tr><td>eng_identify(ms), eng_identify_set_available()</td><td>"Identify device"; a module that reacts to it (status LED) calls <code>eng_identify_set_available()</code> in init so the UI offers the button.</td></tr>
+  <tr><td>eng_task_create(…), eng_task_core()</td><td>Create a task on the engine core (see <a href="#ref:Architecture">Architecture</a>).</td></tr>
+  <tr><td>eng_version(), eng_version_git()</td><td>Engine version and Git origin.</td></tr>
+  </tbody>
+</table>
+
+<h2 class="chapter">Web interface extensions</h2>
+
+<h3>The base interface</h3>
+<p><code>eng_web</code> provides the complete frame: header with device name, sections and pages, login, the pages
+Overview, Settings and System (and Hardware in the maker mode) in the section "Administration" (id
+<code>admin</code>, order 1000), footer and clock. Projects add sections, pages, settings cards, header items and API
+routes. All descriptors must outlive the program (static variables). Registration is allowed before and after the
+server starts; normally it happens in <code>init</code> of a module that lists <code>"web"</code> in its
+<code>depends</code>.</p>
+
+<h3>Sections and pages</h3>
+<pre>static const eng_web_section_t section = { .id = "tester", .title = "Tester", .order = 10 };
+
+extern const uint8_t page_html[] asm("_binary_battery_html_start");
+extern const uint8_t page_html_end[] asm("_binary_battery_html_end");
+/* same for battery.js */
+
+static eng_web_page_t page = {
+    .id = "battery", .title = "Battery", .placement = ENG_WEB_PLACEMENT_TAB,
+    .section = "tester", .order = 20,
+};
+
+/* in init(); html/js are embedded with EMBED_FILES */
+page.html = page_html; page.html_len = page_html_end - page_html;
+page.js = page_js;     page.js_len = page_js_end - page_js;
+eng_web_register_section(&amp;section);
+eng_web_register_page(&amp;page);</pre>
+<table>
+  <thead><tr><th>Placement</th><th>Where it appears</th></tr></thead>
+  <tbody>
+  <tr><td class="k">ENG_WEB_PLACEMENT_TAB</td><td>Own page in <code>section</code> (NULL = Administration), sorted by <code>order</code>. Built-in admin pages use 0, 100, 150 and 200.</td></tr>
+  <tr><td class="k">ENG_WEB_PLACEMENT_SETTINGS</td><td>On the settings page: own card, or – with <code>settings_group = "&lt;module&gt;"</code> – inside that module's card below its fields. With <code>advanced = true</code> only with "Show advanced settings".</td></tr>
+  <tr><td class="k">ENG_WEB_PLACEMENT_HEADER</td><td>In the top bar right of the device name on every page; its script is loaded once after login.</td></tr>
+  </tbody>
+</table>
+<p>Page ids and section ids use lowercase letters, digits and <code>-</code>. Every page has its own address
+(<code>/#page-id</code>). The navigation is shown as sections with tabs (default) or as menus with submenus
+(<code>CONFIG_ENG_WEB_NAV_*</code>); the start page after login is <code>CONFIG_ENG_WEB_START_PAGE</code> (EBCTester:
+<code>dashboard</code>). The number of routes, pages and sections is limited by <code>CONFIG_ENG_WEB_MAX_ROUTES</code>,
+<code>_MAX_PAGES</code> and <code>_MAX_SECTIONS</code> – raise them for larger projects (EBCTester: 96, 32, 8).</p>
+<div class="tip"><b>Tip</b>Pages can be registered in <code>start</code> as well, after all modules have initialised.
+EBCTester does this because a setting (the PC dongle bridge) decides which pages exist.</div>
+
+<h3>API routes</h3>
+<pre>static esp_err_t status_get(httpd_req_t *req)
+{
+    return eng_web_send_json(req, "200 OK", "{\"value\":42}");
+}
+
+static const eng_web_route_t route = {
+    .uri = "/api/my/status", .method = HTTP_GET, .handler = status_get,
+    .access = ENG_WEB_ACCESS_PROTECTED,
+};
+eng_web_register_route(&amp;route);</pre>
+<ul>
+  <li><code>ENG_WEB_ACCESS_PUBLIC</code>: no login (static assets). <code>ENG_WEB_ACCESS_PROTECTED</code>: valid session when the login is enabled.</li>
+  <li>Every request other than GET/HEAD must carry the header <code>X-Requested-With: eng-web</code> (CSRF protection); the web module checks login, session and this header centrally.</li>
+  <li>A URI may end with <code>*</code> for wildcard matching.</li>
+  <li>Helpers: <code>eng_web_send_json()</code>, <code>eng_web_send_error(req, "400 Bad Request", "Message.")</code> (sends <code>{"error": …}</code>), <code>eng_web_read_body(req, max_len, &amp;buf)</code> (free the buffer).</li>
+  <li>Handlers run in the HTTP server task (stack <code>CONFIG_ENG_WEB_STACK_SIZE</code>, default 8192; EBCTester uses 16384 because SQLite queries run there). Keep them short and never hold a storage lock while sending a large response.</li>
+  <li>Error messages are English and translated by the browser; mark them with <code>ENG_TEXT()</code>.</li>
+</ul>
+
+<h3>Page scripts</h3>
+<p>The HTML is inserted into the page container and translated (<code>data-t</code>), then the script is loaded.
+A script registers its handler once:</p>
+<pre>Engine.onPage('my-page', async (root) =&gt; {
+  const { api, t, toast } = Engine;
+  const value = root.querySelector('.value');
+  async function refresh() {
+    if (root.closest('[hidden]')) return;          /* page not visible */
+    try {
+      const data = await api('GET', '/api/my/status');
+      value.textContent = data.value;
+    } catch (error) {
+      if (error.status &amp;&amp; error.status !== 401) toast(error.message, 'error');
+    }
+  }
+  refresh();
+  setInterval(refresh, 2000);
+});</pre>
+<table class="api">
+  <thead><tr><th>Engine.*</th><th>Purpose</th></tr></thead>
+  <tbody>
+  <tr><td>onPage(id, handler)</td><td>Runs <code>handler(root)</code> once when the page is loaded.</td></tr>
+  <tr><td>api(method, url, body)</td><td>JSON request with session cookie and CSRF header; throws an Error with <code>status</code> and <code>data</code>; on 401 the login appears.</td></tr>
+  <tr><td>t(text, vars)</td><td>Translates an English text; <code>{name}</code> placeholders from <code>vars</code>.</td></tr>
+  <tr><td>el(tag, attrs, ...children)</td><td>Creates elements; data is always inserted as text, never as HTML.</td></tr>
+  <tr><td>toast(message, kind)</td><td>Short message; kind <code>'error'</code> for errors.</td></tr>
+  <tr><td>setLogo(src, alt), activity()</td><td>Logo left of the device name; flash of the dot in the top bar (for example per received message).</td></tr>
+  <tr><td>whileBusy(promise)</td><td>Pauses the connection check during long uploads.</td></tr>
+  <tr><td>waitForDevice()</td><td>Waits for the device after a restart and reloads the page.</td></tr>
+  <tr><td>applySkin(name)</td><td>Applies a skin in this tab.</td></tr>
+  </tbody>
+</table>
+<p>Use the engine's CSS classes (<code>card</code>, <code>field</code>, <code>btn</code>, <code>btn-primary</code>,
+<code>badge</code>, …) and CSS variables so pages follow the active skin. Shared project styles can be served as an
+own route (EBCTester: <code>/ui/ebct/ebct.css</code>).</p>
+
+<h3>Top bar extensions</h3>
+<p>A HEADER extension is shown on every page. EBCTester's example shows the logo, the tester model and a flash of
+the dot for every valid frame:</p>
+<pre>Engine.onPage('tester-header', (root) =&gt; {
+  Engine.setLogo('/ui/ebct/icon.png', 'EBCTester');
+  let last = null;
+  setInterval(async () =&gt; {
+    const s = await Engine.api('GET', '/api/tester/header');
+    root.querySelector('.model').textContent = s.model;
+    if (last !== null &amp;&amp; s.framesOk &gt; last) Engine.activity();
+    last = s.framesOk;
+  }, 1000);
+});</pre>
+
+<h3>Configuration needed by eng_web</h3>
+<p>Session cookies and the CSRF header need larger request headers than the ESP-IDF default. Every project adds
+to <code>sdkconfig.defaults</code>:</p>
+<pre>CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=512</pre>
+
+<h2 class="chapter">Translations</h2>
+
+<h3>How translation works</h3>
+<p>English is the base language. A translation maps the English text to the target language:</p>
+<pre>{
+  "_language": "Deutsch",
+  "Save": "Speichern",
+  "{used} of {total} used": "{used} von {total} belegt"
+}</pre>
+<p>Missing entries stay English. The browser translates everything it shows: page texts marked with
+<code>data-t</code> (and <code>data-t-placeholder</code>), texts passed through <code>Engine.t()</code>, module titles,
+setting labels and help, status labels and values, and messages from the device. Modules therefore only write
+English; they never call a translation function in C.</p>
+
+<h3>Rules for texts</h3>
+<ul>
+  <li>Every visible text is English and has a German entry (checked by <code>tools/check_i18n.py</code>).</li>
+  <li>Status values are single words or numbers, not sentences built with <code>%s</code> – a composed sentence cannot be translated.</li>
+  <li>Placeholders are <code>{name}</code>: <code>Engine.t('{n} files', { n: 3 })</code>.</li>
+  <li>C texts that reach the UI in another way (messages in an API response, guard reasons) are marked with <code>ENG_TEXT("...")</code> so the checker finds them.</li>
+</ul>
+
+<h3>Project catalogs</h3>
+<pre>extern const char my_de_start[] asm("_binary_my_de_json_start");
+extern const char my_de_end[] asm("_binary_my_de_json_end");
+
+/* in init() of a module that lists "i18n" in depends */
+eng_i18n_add_catalog("de", my_de_start, my_de_end - my_de_start);</pre>
+<p>Embed the file with <code>EMBED_TXTFILES</code>. Several catalogs per language are allowed; later ones win.
+EBCTester has one catalog per component (<code>ebct_de.json</code>, <code>tester_de.json</code>,
+<code>mqtt_de.json</code>, <code>mariadb_de.json</code>).</p>
+
+<h3>Checking</h3>
+<pre>python tools/check_i18n.py                                   # engine texts
+python tools/check_i18n.py --project examples/minimal/main \
+    --catalog examples/minimal/main/i18n/demo_de.json
+python external/esp32-engine/tools/check_i18n.py --project .  # in a project</pre>
+<p>It collects the visible texts of web pages and C sources and lists those without a German translation (exit code
+1 when texts are missing).</p>
+
+<h3>Language files at run time</h3>
+<p>With <code>eng_i18n_storage</code>, files <code>languages/&lt;code&gt;.json</code> on the SD card or in internal
+memory add languages (<code>fr.json</code>) or replace single texts of a built-in one (<code>de.json</code> with only
+some entries). Codes look like <code>de</code>, <code>fil</code>, <code>pt-br</code>, <code>en-custom</code>. See
+<a href="#ref:Languages">Languages</a>.</p>
+
+<h2 class="chapter">Storage and files</h2>
+
+<h3>Media</h3>
+<table>
+  <thead><tr><th>Medium</th><th>File system</th><th>Mount point</th><th>Notes</th></tr></thead>
+  <tbody>
+  <tr><td class="k">ENG_STORAGE_FLASH</td><td>LittleFS on the partition <code>storage</code></td><td><code>/flash</code></td><td>Formatted automatically on first use; unavailable without the partition.</td></tr>
+  <tr><td class="k">ENG_STORAGE_SD</td><td>FAT</td><td><code>/sd</code></td><td>Optional (<code>CONFIG_ENG_STORAGE_SD</code>). 4-bit or 1-bit SDMMC or SPI. Never formatted automatically.</td></tr>
+  </tbody>
+</table>
+
+<h3>Using files</h3>
+<pre>char path[300];
+if (eng_storage_path(ENG_STORAGE_SD, "logs/today.csv", path, sizeof(path)) == ESP_OK &amp;&amp;
+    eng_storage_acquire(ENG_STORAGE_SD, pdMS_TO_TICKS(1000)) == ESP_OK) {
+    FILE *f = fopen(path, "a");
+    /* ... */
+    fclose(f);
+    eng_storage_release(ENG_STORAGE_SD);
+    eng_storage_notify_changed(ENG_STORAGE_SD);   /* free space is recalculated */
+}</pre>
+<ul>
+  <li><code>eng_storage_acquire()</code> succeeds only while the medium is mounted; the lock is recursive for the calling task. Close every file before <code>eng_storage_release()</code> – card removal and formatting wait for the lock.</li>
+  <li><code>eng_storage_path()</code> validates a relative path (no <code>..</code>, no control characters). <code>eng_storage_path.h</code> has the same checks for other uses (normalize, join, name check, URL decoding).</li>
+  <li><code>eng_storage_get_info()</code> returns configured, present, mounted, needs format, size and an English message; it never blocks on I/O.</li>
+  <li>React to <code>ENG_STORAGE_EVENT_MOUNTED</code>/<code>UNMOUNTED</code> instead of polling.</li>
+</ul>
+
+<h3>The lock watchdog</h3>
+<p>The holder task and the hold time of each medium are tracked. Holds longer than
+<code>CONFIG_ENG_STORAGE_LOCK_WARN_S</code> (30 s) are logged with the task name; the status shows "SD lock" after
+2 s. Without progress for <code>CONFIG_ENG_STORAGE_LOCK_RESTART_S</code> (300 s, 0 = off) the device restarts. Long
+operations that are still working call <code>eng_storage_keepalive(medium)</code> – EBCTester calls it from the
+SQLite progress handler and its file I/O hook, so a long integrity check is not mistaken for a stuck card.</p>
+<div class="caution"><b>Caution</b>Never send data to the browser while holding the lock: a slow client would block
+the medium for every other task. Read into a buffer under the lock, release, then send (EBCTester's dashboard does
+this with a PSRAM buffer).</div>
+
+<h3>Resources: SD card first, then internal memory</h3>
+<pre>char path[300];
+eng_storage_medium_t where;
+if (eng_storage_find("languages/de.json", path, sizeof(path), &amp;where) == ESP_OK) {
+    /* acquire `where`, open `path`, ... */
+} else {
+    /* use the version built into the firmware */
+}</pre>
+<p>Languages and skins use this order: a file on the SD card overrides one in internal memory, which overrides the
+built-in one.</p>
+
+<h3>SD card behaviour</h3>
+<ul>
+  <li>Never formats on its own. A card without a readable file system is reported as "needs format" and left untouched.</li>
+  <li>Card detect: optional GPIO, debounced, polarity selectable. Without card detect a mounted card is checked every 2 seconds and a missing card is retried with backoff (1 s up to 30 s).</li>
+  <li>I/O errors while mounted unmount the card and start reconnecting.</li>
+  <li>Free space is computed in the background; the first scan of a large card takes a few seconds.</li>
+  <li>For long file names add <code>CONFIG_FATFS_LFN_HEAP=y</code> and <code>CONFIG_FATFS_API_ENCODING_UTF_8=y</code>; the build warns when SD support is on without them.</li>
+</ul>
+
+<h3>Formatting</h3>
+<p><code>CONFIG_ENG_STORAGE_FORMAT</code> (default on) allows <code>eng_storage_format()</code> and the format buttons
+(Settings → Storage, advanced). Off: nothing can be formatted at run time.</p>
+
+<h2 class="chapter">Maker mode</h2>
+
+<h3>Purpose</h3>
+<p>A firmware that runs on an original board and on self-built devices cannot fix its pins at build time. With
+<code>CONFIG_ENG_MAKER_MODE=y</code> (off by default) the hardware is set up in the browser instead:</p>
+<ul>
+  <li>On the first start (and after a factory reset) the core reads <code>CONFIG_ENG_MAKER_MODE_GPIO</code> (default 47) with pull-down and pull-up, never driving it. Driven high from outside: <b>factory</b> (original board). Low, open or unstable: <b>maker</b>. The result is saved; later starts do not read the pin again.</li>
+  <li>Factory, and every firmware without the maker mode (<code>ENG_HW_FIXED</code>): hardware settings always have their defaults – the board values from sdkconfig.</li>
+  <li>Maker: the user enters the hardware on <b>Administration → Hardware</b> and saves "Configuration active". Until then <b>no module uses a GPIO</b>: modules with <code>hardware = true</code> stay WAITING, storage skips the SD card, the network runs only the setup access point (no station, no time server), and updates are not checked. A banner on every page points to the Hardware page.</li>
+</ul>
+
+<h3>Taking part as a module</h3>
+<pre>static const eng_setting_def_t settings[] = {
+    /* sdkconfig values are the defaults (= the original board) */
+    ENG_SETTING_GPIO("tx", "UART TX GPIO", "5 V TTL: use a level shifter.", CONFIG_MY_UART_TX),
+    ENG_SETTING_GPIO("rx", "UART RX GPIO", NULL, CONFIG_MY_UART_RX),
+    ENG_SETTING_INT("baud", "Baud rate", NULL, 9600, 1200, 115200, ENG_SETTING_F_HARDWARE),
+};
+
+static void my_pins(eng_pins_t *pins)     /* optional */
+{
+    eng_pins_add(pins, eng_settings_get_int("my", "tx"), "UART TX GPIO", true);
+    eng_pins_add(pins, eng_settings_get_int("my", "rx"), "UART RX GPIO", true);
+}
+
+static eng_module_t my_module = {
+    .name = "my", .title = "My device", .init = my_init, .start = my_start,
+    .hardware = true,    /* not started before the hardware is set up */
+    .pins = my_pins,     /* without it: all GPIO settings of the module, optional */
+};</pre>
+<ul>
+  <li>Every pin and hardware option is a setting flagged <code>ENG_SETTING_F_GPIO</code> or <code>ENG_SETTING_F_HARDWARE</code>, with the Kconfig value as default. Modules read them with <code>eng_settings_get_*()</code> as usual; outside the maker mode the core returns the defaults.</li>
+  <li>A module that drives pins sets <code>hardware = true</code>. A module that uses GPIOs only partly leaves it false and checks <code>eng_hw_active()</code> before touching a GPIO.</li>
+  <li>The <code>pins</code> callback reports which pins are needed with the current settings – for example EBCTester reports the dongle UART as required only when the PC dongle bridge is on.</li>
+  <li>Modules that use the shared I²C bus call <code>eng_i2c_register_settings()</code> in init and <code>eng_i2c_pins(pins)</code> in their pins callback.</li>
+  <li>Hardware settings are shown only on the Hardware page, never on the settings page.</li>
+</ul>
+
+<h3>Activation and checks</h3>
+<p>Saving with "Configuration active" first collects the pins of all modules that would run and checks them
+(<code>eng_hw_check()</code>):</p>
+<table>
+  <thead><tr><th>Problem</th><th>Meaning</th></tr></thead>
+  <tbody>
+  <tr><td class="k">missing</td><td>A required pin is −1.</td></tr>
+  <tr><td class="k">invalid</td><td>The GPIO does not exist on this chip.</td></tr>
+  <tr><td class="k">reserved</td><td>Listed in <code>CONFIG_ENG_MAKER_MODE_RESERVED_GPIOS</code> (ESP32-S3: <code>19,20,26-37,43,44</code> – USB, flash, octal PSRAM, console).</td></tr>
+  <tr><td class="k">conflict</td><td>The same GPIO is used twice.</td></tr>
+  </tbody>
+</table>
+<p>With problems the values are saved, but the configuration stays inactive and the problems are listed. Without
+problems the device restarts with the hardware enabled. API: <code>eng_hw_mode()</code>, <code>eng_hw_active()</code>,
+<code>eng_hw_active_saved()</code>, <code>eng_hw_set_active()</code>, <code>eng_hw_check()</code>; web:
+<code>GET/POST /api/hardware</code>, and <code>GET /api/ui</code> reports <code>hardware: {mode, active}</code>.</p>
+<p>EBCTester uses this mechanism for its UARTs and gets the SD card, LED and I²C pins from the engine; its user
+manual (Maker Edition) describes the Hardware page from the user's side.</p>
